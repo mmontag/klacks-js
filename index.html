@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>klacks.js - A Klax Clone</title>
+  <style>
+      body {
+          background-color: #1a1a1a;
+          color: #fafafa;
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+          align-items: center;
+          height: 100vh;
+          margin: 0;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      }
+      canvas {
+          border: 2px solid #555;
+          background-color: #0000aa; /* Dark blue like the screenshot */
+          image-rendering: pixelated;
+          image-rendering: -moz-crisp-edges;
+          image-rendering: crisp-edges;
+          border-radius: 8px;
+          box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
+      }
+      h1 {
+          color: #eee;
+          margin-bottom: 1rem;
+      }
+      p {
+          color: #aaa;
+          margin-top: 1rem;
+          text-align: center;
+      }
+  </style>
+</head>
+<body>
+<h1>Klacks.js</h1>
+<canvas id="game-canvas" width="240" height="288"></canvas>
+<p>Use Arrow Keys to move. <br/>Arrow Down to drop a tile.</p>
+
+<script src="game.js"></script>
+</body>
+</html>
