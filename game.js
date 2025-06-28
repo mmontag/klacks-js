@@ -1,35 +1,60 @@
 /**
- * FK.js - A Klax Clone Port
+ * Klacks.js - A Klax Clone
  * Ported from the 2009 C/Allegro game "FK" by Damian Yerrick.
  * JavaScript port started in 2025.
  */
 
-  // --- Constants and Globals ---
-const N_TRACKS = 5;
+// --- Constants and Globals ---
+const ATTR_MARKED = 0x10;
+const EVERY_NTH_FRAME = 1;
+const N_COLORS_DEFAULT = 6; // Debug mode, only 2 colors
+const N_INITIAL_LIVES = 100; // Debug mode, start with 100 lives
+const WILD_COLOR = N_COLORS_DEFAULT; // Last color is wild
 const BIN_HEIGHT = 5;
-const TRACK_DEPTH = 10;
 const PADDLE_STACK_HEIGHT = 5;
-const N_COLORS = 8;
+const N_COLORS = 10; // 0-10, 11 colors including wild
 const TILE_BASE_WIDTH = 32;
 const TILE_BASE_HEIGHT = 12;
 const TILE_STACK_OFFSET = 9;
+const N_LANES = 5;
+const TRACK_DEPTH = 20;
+const TRACK_BACK_WIDTH = 64;
 const TRACK_FRONT_WIDTH = 136;
 const TRACK_FRONT_HEIGHT = 8;
 const TRACK_HEIGHT = 80;
 const TRACK_FRONT_Y = 144;
+const TILE_WIDTH = TRACK_FRONT_WIDTH / N_LANES;
 const BIN_TOTAL_HT = 96;
 const BIN_WIDTH = 138;
 const LIP_OFFSET = 12;
-const TILE_WIDTH = TRACK_FRONT_WIDTH / N_TRACKS;
 const PADDLE_HEIGHT = 10;
 const PADDLE_WIDTH = TILE_WIDTH;
 const TOSS_DEPTH = 8;
 
+const FKGOAL_MARATHON = 0;
+const FKGOAL_SECONDS = 1;
+const FKGOAL_LINES = 2;
+const FKGOAL_DIAGONALS = 3;
+const FKGOAL_TILES = 4;
+const FKGOAL_POINTS = 5;
+const FKGOAL_HORIZONTALS = 6;
+const FKGOAL_N_TYPES = 7;
 
 const LEFT = 'left';
 const RIGHT = 'right';
 const DROP = 'drop';
 const TOSS = 'toss';
+const FASTER = 'faster';
+const PAUSE = 'pause';
+
+const KEY_MAP = {
+  ArrowLeft: LEFT,
+  ArrowRight: RIGHT,
+  ArrowDown: FASTER,
+  ArrowUp: TOSS,
+  Space: DROP,
+  KeyP: PAUSE,
+}
 
 const PALETTES = {
   track: [], // For the track background
@@ -40,32 +65,54 @@ const ASSETS = {
   tileSprites: [], // Pre-rendered tile sprites for each color
 };
 
+let ticks = 0; // Global tick counter for animations
 let xcenter = 0; // Center X position for drawing
 
 // --- Game State (from fk.h) ---
 class GameState {
-  constructor() { this.reset(); }
+  constructor() {
+    this.reset();
+  }
 
   reset() {
+    // game state
+    this.paused = false;
     // randomizer state
     this.seed = Date.now();
     this.density = 12;
     this.densityCounter = 255;
-    this.history = [];
+    this.history = Array(N_COLORS + 1).fill(0); // LRU color history
     this.nColors = 0;
     // track state
     this.progress = 0; // Floating point version of FKFixed
     this.trackTileX = new Array(TRACK_DEPTH).fill(0);
     this.trackTileColor = new Array(TRACK_DEPTH).fill(0);
     // paddle state
-    this.paddleX = Math.floor(N_TRACKS / 2);
+    this.paddleX = Math.floor(N_LANES / 2);
     this.paddleTileColors = new Array(PADDLE_STACK_HEIGHT).fill(0);
     // bin state
-    this.binTileColor = Array(BIN_HEIGHT).fill(0).map(() => new Array(N_TRACKS).fill(0));
+    this.binTileColor = Array(BIN_HEIGHT).fill(0).map(() => new Array(N_LANES).fill(0));
     this.needLineCheck = false;
     this.lineClearFreezeTime = 0;
+    this.lastlc = {
+      horizontals: [0, 0, 0],
+      verticals: [0, 0, 0],
+      diagonals: [0, 0, 0],
+    };
     // scoring
+    this.chain = 0;
+    this.lives = N_INITIAL_LIVES;
+    this.waveSet = 0;
+    this.wave = 0;
+    this.goalType = 0;
+    this.goalCount = 0;
+    this.goal = 0;
+    this.score = 0;
+    this.waveTime = 0;
+    this.lastLCPoints = 0;
     this.soundsToPlay = new Set();
+
+    init_generateTile(this, N_COLORS_DEFAULT);
   }
 }
 
@@ -75,12 +122,15 @@ class InputHandler {
     this.keys = new Set();
     this.lastKeys = new Set();
     this.newKeys = new Set();
-    this.keyMap = { ArrowLeft: LEFT, ArrowRight: RIGHT, ArrowDown: DROP, ArrowUp: TOSS, };
+    this.keyMap = KEY_MAP;
     this.dasDir = null; // Direction for Delayed Auto Shift
     this.dasCharge = 0;
 
     window.addEventListener('keydown', (e) => {
-      if (this.keyMap[e.code]) this.keys.add(this.keyMap[e.code]);
+      if (this.keyMap[e.code]) {
+        this.keys.add(this.keyMap[e.code]);
+        e.preventDefault();
+      }
     });
     window.addEventListener('keyup', (e) => {
       if (this.keyMap[e.code]) this.keys.delete(this.keyMap[e.code]);
@@ -116,7 +166,20 @@ function setupPalettes() {
     }
   }
 
-  const tileColors = [[3, 0, 0], [3, 2, 0], [3, 3, 0], [0, 3, 0], [0, 3, 3], [0, 1, 3], [2, 0, 3], [2, 2, 2]];
+  const tileColors = [
+    [0, 0, 0],   // black - empty tile - not used
+    [3, 0, 0],   // red
+    [3, 2, 0],   // orange
+    [3, 3, 0],   // yellow
+    [0, 3, 0],   // green
+    [0, 1, 3],   // blue
+    [2, 0, 3],   // purple
+    [0, 3, 3],   // cyan
+    [3, 3, 3],   // white
+    [0, 2, 0],   // dark green
+    [2, 2, 2],   // gray
+  ];
+
   const tileBlacklevel = [0, 0, 0, 0, 102];
   const tileGain = [17 * 2, 17 * 3, 17 * 4, 17 * 5, 17 * 3];
   for (let color = 0; color < N_COLORS; color++) {
@@ -158,41 +221,88 @@ function createTileSprites() {
   }
 }
 
-// NEW: Port of drawTrack for the scrolling conveyor
-function drawTrack(ctx, state) {
-  const zdelta = state.progress >> 13; // Use game progress for scroll effect
-  for (let y = TRACK_HEIGHT; y < TRACK_HEIGHT * 2; y++) {
-    if (TRACK_FRONT_Y - TRACK_HEIGHT * 2 + y < 0) continue;
-    // This is a simplified perspective calculation from the original C code
-    const z = (TRACK_HEIGHT * 2 * TRACK_DEPTH * 8) / y - (TRACK_DEPTH * 8);
-    const zsub = (z + zdelta) & 0x07;
-    const x1 = xcenter - y * TRACK_FRONT_WIDTH / (TRACK_HEIGHT * 4);
-    const x2 = xcenter + y * TRACK_FRONT_WIDTH / (TRACK_HEIGHT * 4);
+function drawTrack(ctx) {
+  ctx.fillStyle = PALETTES.track[5][3]; // Use a single color for the track
+  const yBase = TRACK_FRONT_Y;
+  const yTop = yBase - TRACK_HEIGHT;
+  const xBotLeft = xcenter - TRACK_FRONT_WIDTH / 2;
+  const xBotRight = xcenter + TRACK_FRONT_WIDTH / 2;
+  const xTopLeft = xcenter - TRACK_BACK_WIDTH / 2;
+  const xTopRight = xcenter + TRACK_BACK_WIDTH / 2;
 
-    for (let x = 0; x < 5; ++x) {
-      const fret = 5 + (x & 1); // Alternating gray colors
-      const l = Math.floor(x1 + (x2 - x1) * x / N_TRACKS);
-      const r = Math.floor(x1 + (x2 - x1) * (x + 1) / N_TRACKS - 1);
-      ctx.fillStyle = PALETTES.track[fret][zsub];
-      ctx.fillRect(l, TRACK_FRONT_Y - TRACK_HEIGHT * 2 + y, r - l + 1, 1);
-    }
+  const trackSurface = new Path2D();
+  trackSurface.moveTo(xBotLeft, yBase);
+  trackSurface.lineTo(xBotRight, yBase);
+  trackSurface.lineTo(xTopRight, yTop);
+  trackSurface.lineTo(xTopLeft, yTop);
+  trackSurface.closePath();
+  ctx.fill(trackSurface);
+
+  ctx.fillStyle = PALETTES.track[5][1];
+  // Draw a fret for each unit of track depth, with one-point perspective
+  const frets = 20;
+  const vanishingHeight = (yBase - yTop) * TRACK_FRONT_WIDTH / (TRACK_FRONT_WIDTH - TRACK_BACK_WIDTH);
+  const yZero = yBase - vanishingHeight;
+  for (let i = 0; i < frets; i++) {
+    // 2. Determine the fret's linear position in "depth" (from 0.0 to 1.0)
+    const depthT = i / (frets - 1);
+
+    // 3. The screen-space distances from the vanishing point to the front and back of the track
+    const distFront = yBase - yZero;
+    const distBack = yTop - yZero;
+
+    // 4. Linearly interpolate the RECIPROCAL of the distance.
+    const reciprocalDist = lerp(1 / distFront, 1 / distBack, depthT);
+
+    // 5. Convert back to real distance and add the vanishing point Y to get the final coordinate.
+    const y = yZero + (1 / reciprocalDist);
+
+    // We can find how far 'y' is between yBase and yTop to lerp the width
+    const widthT = (y - yBase) / (yTop - yBase);
+    const width = lerp(TRACK_FRONT_WIDTH, TRACK_BACK_WIDTH, widthT);
+    const x = xcenter - width / 2;
+
+    // Draw the fret line
+    ctx.fillRect(x, y, width, 1);
   }
+
+  // Draw the lane lines
+  ctx.strokeStyle = PALETTES.track[5][1]; // Use a lighter gray for the lines
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = 1; x < N_LANES; ++x) {
+    const laneX1 = lerp(xBotLeft, xBotRight, x / N_LANES);
+    const laneX2 = lerp(xTopLeft, xTopRight, x / N_LANES);
+    ctx.moveTo(laneX1, yBase);
+    ctx.lineTo(laneX2, yTop);
+  }
+  ctx.stroke();
+  ctx.closePath();
+}
+
+function lerp(a, b, t) {
+  return a + (b - a) * t;
 }
 
 // Port of fkDrawBin
 function drawBin(ctx, lefty = false) {
-  const x1 = xcenter - TRACK_FRONT_WIDTH / 2;
-  const x2 = xcenter + TRACK_FRONT_WIDTH / 2;
 
-  // Draw the front of the track lanes
-  for (let x = 0; x < N_TRACKS; ++x) {
-    const l = Math.floor(x1 + (x2 - x1) * x / N_TRACKS);
-    const r = Math.floor(x1 + (x2 - x1) * (x + 1) / N_TRACKS - 1);
-    const fret = lefty ? (N_TRACKS - 1) - x : x;
-    for (let y = 0; y < TRACK_FRONT_HEIGHT; ++y) {
-      ctx.fillStyle = PALETTES.track[fret][y % 8];
-      ctx.fillRect(l, TRACK_FRONT_Y + y, r - l + 1, 1);
-    }
+  const x1 = xcenter - TRACK_FRONT_WIDTH / 2;
+  // Draw the front of the track lanes (colored)
+  // const x2 = xcenter + TRACK_FRONT_WIDTH / 2;
+  // for (let x = 0; x < N_TRACKS; ++x) {
+  //   const l = Math.floor(x1 + (x2 - x1) * x / N_TRACKS);
+  //   const r = Math.floor(x1 + (x2 - x1) * (x + 1) / N_TRACKS - 1);
+  //   const fret = lefty ? (N_TRACKS - 1) - x : x;
+  //   for (let y = 0; y < TRACK_FRONT_HEIGHT; ++y) {
+  //     ctx.fillStyle = PALETTES.track[fret][y % 8];
+  //     ctx.fillRect(l, TRACK_FRONT_Y + y, r - l + 1, 1);
+  //   }
+  // }
+
+  for (let y = 0; y < TRACK_FRONT_HEIGHT; ++y) {
+    ctx.fillStyle = PALETTES.track[5][y % 8];
+    ctx.fillRect(x1, TRACK_FRONT_Y + y, TRACK_FRONT_WIDTH, 1);
   }
 
   // Draw the black area for indicators and bin
@@ -218,10 +328,10 @@ function drawBin(ctx, lefty = false) {
   }
 }
 
-function drawTileOnPaddle(ctx, colorId, x, y) {
+function drawTileOnPaddle(ctx, tileColor, x, y) {
   // draws a tile on the paddle at the specified x, y position
-  if (colorId <= 0) return; // No tile to draw
-  const sprite = ASSETS.tileSprites[colorId - 1];
+  // if (tileColor < 0) return; // No tile to draw
+  const sprite = ASSETS.tileSprites[tileColor];
   ctx.drawImage(sprite, x, y, TILE_WIDTH, TILE_BASE_HEIGHT);
 }
 
@@ -253,28 +363,41 @@ function drawPaddleAndTiles(ctx, state) {
 
   let tileY = paddleY - TILE_BASE_HEIGHT;
   for (let y = numTilesOnPaddle - 1; y >= 0; y--) {
-    const colorId = state.paddleTileColors[y];
-    drawTileOnPaddle(ctx, colorId, paddleX, tileY);
+    // let tileColor = state.paddleTileColors[y] - 1; // Subtract 1 to get palette index
+    let tileColor = state.paddleTileColors[y];
+    if (tileColor === WILD_COLOR) {
+      tileColor = (ticks >> 3) % N_COLORS;
+    }
+
+    drawTileOnPaddle(ctx, tileColor, paddleX, tileY);
     tileY -= TILE_STACK_OFFSET;
   }
 }
 
 function drawTilesInBin(ctx, state) {
-  const dst_w = BIN_WIDTH / N_TRACKS;
+  const dst_w = BIN_WIDTH / N_LANES;
   const dst_h = TILE_BASE_HEIGHT;
+
   for (let y = 0; y < BIN_HEIGHT; y++) {
-    for (let x = 0; x < N_TRACKS; x++) {
-      const colorId = state.binTileColor[y][x];
-      if (colorId > 0) {
-        const sprite = ASSETS.tileSprites[colorId - 1];
-        // Port of drawTileInBin positioning
+    for (let x = 0; x < N_LANES; x++) {
+      let tile = state.binTileColor[y][x]; // Get the encoded tile
+      if (tile) {
+        // let tileColor = (tile & 0x0F) - 1; // Subtract 1 to get palette index
+        let tileColor = (tile & 0x0F); // Extract the color (1-15)
+
+        if (tile & ATTR_MARKED) {
+          tileColor = ticks & 0x04 ? tileColor : -1; // Flashing effect
+        } else if (tileColor === WILD_COLOR) {
+          tileColor = (ticks >> 3) & 0x07; // Color cycling effect
+        }
+
+        const sprite = ASSETS.tileSprites[tileColor];
+        if (!sprite) continue;
+
         const dst_x =
           xcenter - (BIN_WIDTH / 2)
-          + x / N_TRACKS * BIN_WIDTH;
+          + x / N_LANES * BIN_WIDTH;
 
-        // --- FIX: Correct vertical positioning ---
-        // The floor is at TRACK_FRONT_Y + BIN_TOTAL_HT.
-        // We place the bottom of the sprite there, then offset up.
         const floorY = TRACK_FRONT_Y + BIN_TOTAL_HT + LIP_OFFSET;
         const dst_y = floorY - TILE_BASE_HEIGHT - (y * TILE_STACK_OFFSET);
 
@@ -286,35 +409,75 @@ function drawTilesInBin(ctx, state) {
 
 // NEW: Port of perspective drawing for tiles on the track
 function drawTilesOnTrack(ctx, state) {
+  const yBase = TRACK_FRONT_Y;
+  const yTop = yBase - TRACK_HEIGHT;
+  const xBotLeft = xcenter - TRACK_FRONT_WIDTH / 2;
+  const xTopLeft = xcenter - TRACK_BACK_WIDTH / 2;
+
+  // --- Pre-calculate perspective constants (same as in drawTrack) ---
+  const vanishingHeight = (yBase - yTop) * TRACK_FRONT_WIDTH / (TRACK_FRONT_WIDTH - TRACK_BACK_WIDTH);
+  const yZero = yBase - vanishingHeight;
+  const distFront = yBase - yZero;
+  const distBack = yTop - yZero;
+
+  // --- Loop through tiles, from back to front ---
   const zOffset = 1.0 - (state.progress % 1.0);
   for (let z = TRACK_DEPTH - 1; z >= 0; --z) {
-    if (state.trackTileColor[z] > 0) {
-      const tileZ = z + zOffset;
-      if (tileZ < 0) continue;
+    if (state.trackTileColor[z] <= 0) continue;
 
-      const tileColor = state.trackTileColor[z] - 1;
-      const tileX = state.trackTileX[z];
-      const sprite = ASSETS.tileSprites[tileColor];
+    // The tile's continuous world Z position (higher Z is closer to player)
+    const tileZ = z + zOffset;
+    if (tileZ >= TRACK_DEPTH) continue; // Don't draw tiles beyond the front
 
-      // Perspective scaling logic from drawTileOnTrack in drawing.c
-      const perspectiveZ = (TRACK_DEPTH - 1) + tileZ;
+    // ====================================================================
+    // NEW UNIFIED PERSPECTIVE LOGIC
+    // ====================================================================
 
-      const dst_w = (TILE_WIDTH * TRACK_DEPTH) / perspectiveZ;
-      const dst_h = (TILE_BASE_HEIGHT * TRACK_DEPTH) / perspectiveZ;
+    // 1. Convert tileZ (0=far, 20=near) to perspective depthT (1=far, 0=near)
+    // We use (TRACK_DEPTH - tileZ) so that when tileZ is high (near), depthT is low (near).
+    const depthT = tileZ / TRACK_DEPTH;
 
-      const dst_x_center_offset = (TRACK_FRONT_WIDTH * TRACK_DEPTH * (tileX * 2 - (N_TRACKS - 1))) / (perspectiveZ * N_TRACKS * 2);
-      const dst_y = (TRACK_HEIGHT * 2 * TRACK_DEPTH) / perspectiveZ;
+    // 2. Calculate the tile's base Y position, same as the frets
+    const reciprocalDist = lerp(1 / distFront, 1 / distBack, depthT);
+    const tileBottomY = yZero + (1 / reciprocalDist);
 
-      const final_x = xcenter + dst_x_center_offset - (dst_w / 2);
-      const final_y = (TRACK_FRONT_Y - TRACK_HEIGHT * 2) + dst_y - dst_h;
+    // 3. Calculate the track width and lane width at this exact Y
+    const widthT = (tileBottomY - yBase) / (yTop - yBase);
+    const trackWidthAtY = lerp(TRACK_FRONT_WIDTH, TRACK_BACK_WIDTH, widthT);
+    const tileWidth = trackWidthAtY / N_LANES;
 
-      ctx.drawImage(sprite, final_x, final_y, dst_w, dst_h);
+    // 4. Calculate the tile's height based on the perspective scale
+    // The scale is the ratio of the current tile width to its width at the front.
+    const scale = tileWidth / TILE_WIDTH;
+    const tileHeight = TILE_BASE_HEIGHT * scale;
+
+    // 5. Calculate the tile's X position
+    const lane = state.trackTileX[z];
+    const trackLeftX = lerp(xBotLeft, xTopLeft, widthT);
+    const tileLeftX = trackLeftX + (lane * tileWidth);
+
+    // ====================================================================
+    // END of new logic
+    // ====================================================================
+
+    // Get the sprite to draw
+    let tileColor = state.trackTileColor[z];
+    if (tileColor === WILD_COLOR) { // Assuming you have these constants
+      tileColor = (ticks >> 3) % N_COLORS;
     }
+    const sprite = ASSETS.tileSprites[tileColor];
+    if (!sprite) continue;
+
+    // Draw the image. The Y coordinate is the tile's *bottom*, so we subtract its height.
+    ctx.drawImage(sprite, tileLeftX, tileBottomY - tileHeight, tileWidth, tileHeight);
   }
 }
 
 // --- Core Logic Functions (from track.c) ---
-function fkSrand(state, value) { state.seed = value; }
+function fkSrand(state, value) {
+  state.seed = value;
+}
+
 function fkRand(state) {
   state.seed = (state.seed * 2147001325 + 715136305) | 0; // Stay in 32-bit int
   return (state.seed >>> 17) & 0x7FFF;
@@ -336,12 +499,19 @@ function generateTile(state) {
   let nextX = (r >> 2) & 0x03; // 0-3
   const nextDepth = r & 0x03; // 0-3
 
-  if (nextX === state.trackTileX[TRACK_DEPTH - 1]) nextX = 4; // Use orange if same column
+  if (nextX === state.trackTileX[TRACK_DEPTH - 1]) {
+    console.log("Tile generated in same column, using orange column");
+    nextX = 4;
+  } // Use orange if same column
 
-  // LRU color randomizer ("bag" system)
+  // LRU color randomizer
   const nextColor = state.history[nextDepth];
-  state.history.splice(nextDepth, 1);
-  state.history.push(nextColor);
+  for (let i = nextDepth; i < state.nColors - 1; ++i) {
+    state.history[i] = state.history[i + 1];
+  }
+  state.history[state.nColors - 1] = nextColor;
+
+  console.log(`Generated tile: color=${nextColor}, x=${nextX}, depth=${nextDepth}`);
 
   state.trackTileColor[TRACK_DEPTH - 1] = nextColor + 1; // +1 because 0 is empty
   state.trackTileX[TRACK_DEPTH - 1] = nextX;
@@ -374,7 +544,7 @@ function shiftPaddle(state, input) {
   if (state.paddleX > 0 && dasKeys.has(LEFT)) {
     state.paddleX--;
   }
-  if (state.paddleX < N_TRACKS - 1 && dasKeys.has(RIGHT)) {
+  if (state.paddleX < N_LANES - 1 && dasKeys.has(RIGHT)) {
     state.paddleX++;
   }
 
@@ -407,9 +577,21 @@ function dropTileInBin(state) {
       if (state.lineClearFreezeTime === 0) {
         state.needLineCheck = true;
       }
-      return;
+      break;
     }
   }
+
+  console.log("Bin State:");
+  const rows = [];
+  for (let y = BIN_HEIGHT - 1; y >= 0; y--) {
+    let row = '';
+    for (let x = 0; x < N_LANES; x++) {
+      const tile = state.binTileColor[y][x];
+      row += (tile !== null ? ((tile & 0x0F).toString(16)) + ' ' : '. ');
+    }
+    rows.push(row);
+  }
+  console.log(rows.join('\n'));
 }
 
 function tossTileToTrack(state) {
@@ -459,6 +641,7 @@ function tilesForwardBy1(state) {
   const countup = state.density + state.densityCounter;
   if (countup >= 256) {
     state.densityCounter = countup - 256;
+    if (state.density < 80) state.density++; // Increase density up to a max of 80
     generateTile(state);
   } else {
     state.densityCounter = countup;
@@ -475,10 +658,56 @@ function tilesForwardTo(state, new_progress) {
   state.progress = new_progress;
 }
 
+function drawHUD(ctx, state) {
+  const lineHeight = 10;
+  let y = 2;
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '10px monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText(`Score: ${state.score}`, 10, lineHeight * y++);
+  ctx.fillText(`Lives: ${state.lives}`, 10, lineHeight * y++);
+  ctx.fillText(`Chain: ${state.chain}`, 10, lineHeight * y++);
+  ctx.fillText(`Last Color: ${state.history[state.nColors - 1] + 1}`, 10, lineHeight * y++);
+  // ctx.fillText(`Wave: ${state.wave + 1}`, 10, lineHeight * y++);
+  // ctx.fillText(`Goal: ${state.goalCount}/${state.goal}`, 10, lineHeight * y++);
+  // const goalTypes = [
+  //   'Marathon', 'Seconds', 'Lines', 'Diagonals', 'Tiles', 'Points', 'Horizontals'
+  // ];
+  // ctx.fillText(`Goal Type: ${goalTypes[state.goalType] || 'Unknown'}`, 10, lineHeight * y++);
+}
+
+
+function drawStarfield(ctx, tick) {
+  // Static array to store star data
+  if (!drawStarfield.stars) {
+    const STAR_COUNT = 80;
+    const width = ctx.canvas.width;
+    const height = ctx.canvas.height;
+    drawStarfield.stars = [];
+    for (let i = 0; i < STAR_COUNT; i++) {
+      drawStarfield.stars.push({
+        x: Math.random() * width,
+        y: Math.random() * height,
+        z: 0.5 + Math.random() * 2.5,
+        size: Math.random() > 0.85 ? 2 : 1,
+        color: ['#fff', '#bbf', '#eef'][Math.floor(Math.random() * 3)],
+      });
+    }
+  }
+  const width = ctx.canvas.width;
+  const height = ctx.canvas.height;
+  for (const star of drawStarfield.stars) {
+    // Animate vertical position (wrap around)
+    let y = (star.y + tick * star.z * 0.01) % height;
+    ctx.fillStyle = star.color;
+    ctx.fillRect(star.x, y, star.size, star.size);
+  }
+}
+
 // --- Main Game Loop ---
 window.addEventListener('load', () => {
   const canvas = document.getElementById('game-canvas');
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { alpha: false });
   xcenter = Math.floor(canvas.width / 2);
 
 
@@ -486,12 +715,18 @@ window.addEventListener('load', () => {
   createTileSprites();
   const gameState = new GameState();
   const input = new InputHandler();
-  init_generateTile(gameState, 5); // Start with 5 colors
   let lastTime = 0;
 
   function update(deltaTime) {
     input.update();
     shiftPaddle(gameState, input);
+
+    if (input.newKeys.has(PAUSE)) {
+      gameState.paused = !gameState.paused;
+      if (gameState.paused) {
+        return;
+      }
+    }
 
     if (input.newKeys.has(DROP)) {
       dropTileInBin(gameState);
@@ -501,9 +736,29 @@ window.addEventListener('load', () => {
       tossTileToTrack(gameState);
     }
 
-    // Advance track progress
-    const speed = 0.1; // Was 0x0c00 in fixed-point, this is an approximation
-    tilesForwardTo(gameState, gameState.progress + speed);
+    if (gameState.needLineCheck) {
+      lineCheck(gameState);
+    }
+
+    if (gameState.lineClearFreezeTime > 0) {
+      gameState.lineClearFreezeTime--;
+      if (gameState.lineClearFreezeTime === 0) {
+        lineClear(gameState);
+      }
+    } else {
+      // Advance track progress
+      let speed = 0.1; // Was 0x0c00 in fixed-point, this is an approximation
+      if (input.keys.has(FASTER)) {
+        speed *= 4;
+      }
+      tilesForwardTo(gameState, gameState.progress + speed);
+      if (gameState.lives === 0) {
+        // Game over logic
+        console.log("Game Over! Final Score:", gameState.score);
+        // Reset the game state for a new game
+        gameState.reset();
+      }
+    }
   }
 
   function draw() {
@@ -511,23 +766,320 @@ window.addEventListener('load', () => {
     // but sprites are erased by blitting the static BG over them.
     // For now, we clear and redraw everything.
     ctx.fillStyle = '#0000aa';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
 
+    drawStarfield(ctx, ticks);
     drawTrack(ctx, gameState);
     drawBin(ctx);
     drawTilesOnTrack(ctx, gameState);
     drawTilesInBin(ctx, gameState);
     drawPaddleAndTiles(ctx, gameState);
+    drawHUD(ctx, gameState);
   }
 
   function gameLoop(currentTime) {
-    const deltaTime = (currentTime - lastTime) / 1000;
-    update(deltaTime);
-    draw();
-    lastTime = currentTime;
+    if (ticks % EVERY_NTH_FRAME === 0) {
+      const deltaTime = (currentTime - lastTime) / 1000;
+      update(deltaTime);
+      if (gameState.paused) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#fff';
+        ctx.font = '20px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('PAUSED', xcenter, canvas.height / 2);
+        return;
+      }
+      draw();
+      lastTime = currentTime;
+    }
+    ticks++;
     requestAnimationFrame(gameLoop);
   }
 
-  console.log("FK.js Initialized. Starting game loop.");
+  console.log("Klacks.js Initialized. Starting game loop.");
   requestAnimationFrame(gameLoop);
 });
+
+
+function addPoints(state, nPoints) {
+  state.score += nPoints;
+  if (state.goalType === FKGOAL_POINTS) {
+    state.goalCount += nPoints;
+  }
+}
+
+function findHorz(state) {
+  state.lastlc.horizontals[0] = 0;
+  state.lastlc.horizontals[1] = 0;
+  state.lastlc.horizontals[2] = 0;
+
+  for (let y = 0; y < BIN_HEIGHT; ++y) {
+    let left = 0;
+    while (left + 2 < N_LANES) {
+      let x = left + 1;
+      let nextLeft = x;
+      let matchColor = state.binTileColor[y][left] & 0x0F;
+      if (matchColor === 0) {
+        // Skip empty space
+        left = nextLeft;
+        continue;
+      }
+      while (x < N_LANES) {
+        let blkHere = state.binTileColor[y][x] & 0x0F;
+        if (blkHere === 0) {
+          // empty space
+          nextLeft = x + 1;
+          break;
+        } else if (blkHere === WILD_COLOR) {
+          x += 1;
+        } else if (matchColor === WILD_COLOR || matchColor === blkHere) {
+          // the trick to finding overlapping wild-tile matches is to
+          // start the next search at the block after the nonwild tile
+          nextLeft = x + 1;
+          x += 1;
+          matchColor = blkHere;
+        } else {
+          break;
+        }
+      }
+      let matchLen = x - left;
+      if (matchLen >= 3) {
+        state.lastlc.horizontals[matchLen - 3] += 1;
+        for (let x1 = left; x1 < x; ++x1) {
+          state.binTileColor[y][x1] |= ATTR_MARKED;
+        }
+      }
+      left = nextLeft;
+    }
+  }
+}
+
+function findVert(state) {
+  state.lastlc.verticals[0] = 0;
+  state.lastlc.verticals[1] = 0;
+  state.lastlc.verticals[2] = 0;
+
+  for (let x = 0; x < N_LANES; ++x) {
+    let bottom = 0;
+    while (bottom + 2 < BIN_HEIGHT) {
+      let y = bottom + 1;
+      let nextBottom = y;
+      let matchColor = state.binTileColor[bottom][x] & 0x0F;
+      if (matchColor === 0) {
+        // Skip empty space
+        bottom = nextBottom;
+        continue;
+      }
+      while (y < BIN_HEIGHT) {
+        let blkHere = state.binTileColor[y][x] & 0x0F;
+        if (blkHere === 0) {
+          // empty space
+          nextBottom = y + 1;
+          break;
+        } else if (blkHere === WILD_COLOR) {
+          y += 1;
+        } else if (matchColor === WILD_COLOR || matchColor === blkHere) {
+          // the trick to finding overlapping wild-tile matches is to
+          // start the next search at the block after the nonwild tile
+          nextBottom = y + 1;
+          y += 1;
+          matchColor = blkHere;
+        } else {
+          break;
+        }
+      }
+      let matchLen = y - bottom;
+      if (matchLen >= 3) {
+        state.lastlc.verticals[matchLen - 3] += 1;
+        for (let y1 = bottom; y1 < y; ++y1) {
+          state.binTileColor[y1][x] |= ATTR_MARKED;
+        }
+      }
+      bottom = nextBottom;
+    }
+  }
+}
+
+function findDiag(state) {
+  state.lastlc.diagonals[0] = 0;
+  state.lastlc.diagonals[1] = 0;
+  state.lastlc.diagonals[2] = 0;
+
+  // Bottom-left to top-right diagonals
+  for (let y = -2; y < BIN_HEIGHT - 2; ++y) {
+    let left = 0;
+    if (y < 0) {
+      left = -y;
+    }
+    while (left + 2 < N_LANES && left + y < BIN_HEIGHT) {
+      let x = left + 1;
+      let nextLeft = x;
+      let matchColor = state.binTileColor[y + left][left] & 0x0F;
+      if (matchColor === 0) {
+        // Skip empty space
+        left = nextLeft;
+        continue;
+      }
+      while (x < N_LANES && x + y < BIN_HEIGHT) {
+        let blkHere = state.binTileColor[y + x][x] & 0x0F;
+        if (blkHere === 0) {
+          // empty space
+          nextLeft = x + 1;
+          break;
+        } else if (blkHere === WILD_COLOR) {
+          x += 1;
+        } else if (matchColor === WILD_COLOR || matchColor === blkHere) {
+          // the trick to finding overlapping wild-tile matches is to
+          // start the next search at the block after the nonwild tile
+          nextLeft = x + 1;
+          x += 1;
+          matchColor = blkHere;
+        } else {
+          break;
+        }
+      }
+      let matchLen = x - left;
+      if (matchLen >= 3) {
+        state.lastlc.diagonals[matchLen - 3] += 1;
+        for (let x1 = left; x1 < x; ++x1) {
+          state.binTileColor[y + x1][x1] |= ATTR_MARKED;
+        }
+      }
+      left = nextLeft;
+    }
+  }
+
+  // Top-left to bottom-right diagonals
+  for (let y = 2; y < BIN_HEIGHT + 2; ++y) {
+    let left = 0;
+    if (y > BIN_HEIGHT - 1) {
+      left = y - (BIN_HEIGHT - 1);
+    }
+    while (left + 2 < N_LANES && y - left >= 2) {
+      let x = left + 1;
+      let nextLeft = x;
+      let matchColor = state.binTileColor[y - left][left] & 0x0F;
+      if (matchColor === 0) {
+        // Skip empty space
+        left = nextLeft;
+        continue;
+      }
+      while (x < N_LANES && y - x >= 0) {
+        let blkHere = state.binTileColor[y - x][x] & 0x0F;
+        if (blkHere === 0) {
+          // empty space
+          nextLeft = x + 1;
+          break;
+        } else if (blkHere === WILD_COLOR) {
+          x += 1;
+        } else if (matchColor === WILD_COLOR || matchColor === blkHere) {
+          // the trick to finding overlapping wild-tile matches is to
+          // start the next search at the block after the nonwild tile
+          nextLeft = x + 1;
+          x += 1;
+          matchColor = blkHere;
+        } else {
+          break;
+        }
+      }
+      let matchLen = x - left;
+      if (matchLen >= 3) {
+        state.lastlc.diagonals[matchLen - 3] += 1;
+        for (let x1 = left; x1 < x; ++x1) {
+          state.binTileColor[y - x1][x1] |= ATTR_MARKED;
+        }
+      }
+      left = nextLeft;
+    }
+  }
+}
+
+function lineClear(state) {
+  for (let x = 0; x < N_LANES; ++x) {
+    // Clear marked tiles
+    for (let y = 0; y < BIN_HEIGHT; ++y) {
+      if (ATTR_MARKED & state.binTileColor[y][x]) {
+        state.binTileColor[y][x] = 0;
+      }
+    }
+
+    // Drop tiles down to fill gaps
+    let dsty = 0;
+    for (let y = 0; y < BIN_HEIGHT; ++y) {
+      const srcTile = state.binTileColor[y][x];
+      if (srcTile) {
+        if (dsty < y) {
+          state.binTileColor[y][x] = 0;
+          state.binTileColor[dsty][x] = srcTile;
+          state.soundsToPlay.add('DROP');
+        }
+        ++dsty;
+      }
+    }
+  }
+  state.needLineCheck = true;
+}
+
+function lineCheck(state) {
+  let nClears = 0;
+
+  state.needLineCheck = false;
+  findHorz(state);
+  nClears += state.lastlc.horizontals[0]
+    + state.lastlc.horizontals[1]
+    + state.lastlc.horizontals[2];
+  findVert(state);
+  nClears += state.lastlc.verticals[0]
+    + state.lastlc.verticals[1]
+    + state.lastlc.verticals[2];
+  findDiag(state);
+  nClears += state.lastlc.diagonals[0]
+    + state.lastlc.diagonals[1]
+    + state.lastlc.diagonals[2];
+
+  if (nClears > 0) {
+    state.soundsToPlay.add('LINE');
+    state.chain += nClears;
+    let pointsNow = 0;
+    state.lineClearFreezeTime = 60;
+
+    // this won't ever get taken, but it's there because a future
+    // update might include 0-lcd mode
+    if (state.lineClearFreezeTime === 0) {
+      lineClear(state);
+    }
+    pointsNow +=  1000 * state.lastlc.horizontals[0];
+    pointsNow +=  5000 * state.lastlc.horizontals[1];
+    pointsNow += 10000 * state.lastlc.horizontals[2];
+    pointsNow +=    50 * state.lastlc.verticals[0];
+    pointsNow += 10000 * state.lastlc.verticals[1];
+    pointsNow += 15000 * state.lastlc.verticals[2];
+    pointsNow +=  5000 * state.lastlc.diagonals[0];
+    pointsNow += 10000 * state.lastlc.diagonals[1];
+    pointsNow += 20000 * state.lastlc.diagonals[2];
+    state.lastLCPoints = pointsNow;
+    addPoints(state, pointsNow * state.chain);
+
+    const linesH = state.lastlc.horizontals[0]
+      + 2 * state.lastlc.horizontals[1]
+      + 3 * state.lastlc.horizontals[2];
+    const linesV = state.lastlc.verticals[0]
+      + 2 * state.lastlc.verticals[1]
+      + 3 * state.lastlc.verticals[2];
+    const linesD = state.lastlc.diagonals[0]
+      + 2 * state.lastlc.diagonals[1]
+      + 3 * state.lastlc.diagonals[2];
+    if (state.goalType === FKGOAL_LINES) {
+      state.goalCount += linesH;
+    }
+    if (state.goalType === FKGOAL_LINES || state.goalType === FKGOAL_HORIZONTALS) {
+      state.goalCount += linesV;
+    }
+    if (state.goalType === FKGOAL_LINES || state.goalType === FKGOAL_DIAGONALS) {
+      state.goalCount += linesD;
+    }
+  } else {
+    state.chain = 0;
+  }
+}
