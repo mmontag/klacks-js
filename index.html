@@ -31,13 +31,18 @@
           margin-top: 1rem;
           text-align: center;
       }
+      canvas {
+          width: 480px;
+          height: 576px;
+      }
   </style>
 </head>
 <body>
 <h1>Klacks.js</h1>
 <canvas id="game-canvas" width="240" height="288"></canvas>
-<p>Use Arrow Keys to move. <br/>Arrow Down to drop a tile.</p>
+<p>Use Arrow Keys to move. <br/>Space to drop a tile.</p>
 
-<script src="game.js"></script>
+<!--<script src="game.js"></script>-->
+<script type="module" src="game.js"></script>
 </body>
 </html>

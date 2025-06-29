@@ -4,6 +4,8 @@
  * JavaScript port started in 2025.
  */
 
+import { ACTIONS, mainMenu, pauseMenu, settingsMenu } from './ui.js';
+
 // --- Constants and Globals ---
 const ATTR_MARKED = 0x10;
 const EVERY_NTH_FRAME = 1;
@@ -40,12 +42,18 @@ const FKGOAL_POINTS = 5;
 const FKGOAL_HORIZONTALS = 6;
 const FKGOAL_N_TYPES = 7;
 
+// Key Aliases
 const LEFT = 'left';
 const RIGHT = 'right';
 const DROP = 'drop';
-const TOSS = 'toss';
-const FASTER = 'faster';
+const TOSS = 'up';
+const FASTER = 'down';
 const PAUSE = 'pause';
+const UP = 'up';
+const DOWN = 'down';
+const SELECT = 'select';
+const BACK = 'escape';
+const ESCAPE = 'escape';
 
 const KEY_MAP = {
   ArrowLeft: LEFT,
@@ -54,6 +62,8 @@ const KEY_MAP = {
   ArrowUp: TOSS,
   Space: DROP,
   KeyP: PAUSE,
+  Enter: SELECT,
+  Escape: ESCAPE,
 }
 
 const PALETTES = {
@@ -65,7 +75,6 @@ const ASSETS = {
   tileSprites: [], // Pre-rendered tile sprites for each color
 };
 
-let ticks = 0; // Global tick counter for animations
 let xcenter = 0; // Center X position for drawing
 
 // --- Game State (from fk.h) ---
@@ -75,8 +84,6 @@ class GameState {
   }
 
   reset() {
-    // game state
-    this.paused = false;
     // randomizer state
     this.seed = Date.now();
     this.density = 12;
@@ -104,15 +111,22 @@ class GameState {
     this.lives = N_INITIAL_LIVES;
     this.waveSet = 0;
     this.wave = 0;
-    this.goalType = 0;
+    this.goalType = FKGOAL_MARATHON;
     this.goalCount = 0;
-    this.goal = 0;
+    this.goalTarget = 0;
     this.score = 0;
     this.waveTime = 0;
     this.lastLCPoints = 0;
     this.soundsToPlay = new Set();
+    this.ticks = 0;
 
-    init_generateTile(this, N_COLORS_DEFAULT);
+    this.menuState = {
+      current: mainMenu,
+      previous: [], // Stack of previous menus
+      selectedIdx: 0,
+    };
+
+    initGenerateTile(this, N_COLORS_DEFAULT);
   }
 }
 
@@ -366,7 +380,7 @@ function drawPaddleAndTiles(ctx, state) {
     // let tileColor = state.paddleTileColors[y] - 1; // Subtract 1 to get palette index
     let tileColor = state.paddleTileColors[y];
     if (tileColor === WILD_COLOR) {
-      tileColor = (ticks >> 3) % N_COLORS;
+      tileColor = (state.ticks >> 3) % N_COLORS;
     }
 
     drawTileOnPaddle(ctx, tileColor, paddleX, tileY);
@@ -386,9 +400,9 @@ function drawTilesInBin(ctx, state) {
         let tileColor = (tile & 0x0F); // Extract the color (1-15)
 
         if (tile & ATTR_MARKED) {
-          tileColor = ticks & 0x04 ? tileColor : -1; // Flashing effect
+          tileColor = state.ticks & 0x04 ? tileColor : -1; // Flashing effect
         } else if (tileColor === WILD_COLOR) {
-          tileColor = (ticks >> 3) & 0x07; // Color cycling effect
+          tileColor = (state.ticks >> 3) & 0x07; // Color cycling effect
         }
 
         const sprite = ASSETS.tileSprites[tileColor];
@@ -463,7 +477,7 @@ function drawTilesOnTrack(ctx, state) {
     // Get the sprite to draw
     let tileColor = state.trackTileColor[z];
     if (tileColor === WILD_COLOR) { // Assuming you have these constants
-      tileColor = (ticks >> 3) % N_COLORS;
+      tileColor = (state.ticks >> 3) % N_COLORS;
     }
     const sprite = ASSETS.tileSprites[tileColor];
     if (!sprite) continue;
@@ -484,7 +498,7 @@ function fkRand(state) {
 }
 
 // NEW: Port of init_generateTile
-function init_generateTile(state, nColors) {
+function initGenerateTile(state, nColors) {
   state.nColors = Math.min(nColors, N_COLORS + 1);
   for (let i = 0; i < state.nColors; ++i) {
     state.history[i] = i;
@@ -618,6 +632,12 @@ function tryCatching(state) {
     state.paddleTileColors[y + 1] = state.paddleTileColors[y];
   }
   state.paddleTileColors[0] = state.trackTileColor[0];
+
+  addPoints(state, 5);
+  console.log('score', state.score);
+  if (state.goalType === FKGOAL_TILES) {
+    state.goalCount++;
+  }
   state.soundsToPlay.add('CATCH');
   return true;
 }
@@ -713,37 +733,41 @@ window.addEventListener('load', () => {
 
   setupPalettes();
   createTileSprites();
-  const gameState = new GameState();
+  const state = new GameState();
   const input = new InputHandler();
   let lastTime = 0;
 
   function update(deltaTime) {
     input.update();
-    shiftPaddle(gameState, input);
 
-    if (input.newKeys.has(PAUSE)) {
-      gameState.paused = !gameState.paused;
-      if (gameState.paused) {
-        return;
-      }
+    if (state.menuState.current) {
+      handleMenuInput(state, input);
+      return;
     }
 
+    if (input.newKeys.has(ESCAPE)) {
+      state.menuState.current = pauseMenu; // Open main menu
+      return;
+    }
+
+    shiftPaddle(state, input);
+
     if (input.newKeys.has(DROP)) {
-      dropTileInBin(gameState);
+      dropTileInBin(state);
     }
 
     if (input.newKeys.has(TOSS)) {
-      tossTileToTrack(gameState);
+      tossTileToTrack(state);
     }
 
-    if (gameState.needLineCheck) {
-      lineCheck(gameState);
+    if (state.needLineCheck) {
+      lineCheck(state);
     }
 
-    if (gameState.lineClearFreezeTime > 0) {
-      gameState.lineClearFreezeTime--;
-      if (gameState.lineClearFreezeTime === 0) {
-        lineClear(gameState);
+    if (state.lineClearFreezeTime > 0) {
+      state.lineClearFreezeTime--;
+      if (state.lineClearFreezeTime === 0) {
+        lineClear(state);
       }
     } else {
       // Advance track progress
@@ -751,12 +775,89 @@ window.addEventListener('load', () => {
       if (input.keys.has(FASTER)) {
         speed *= 4;
       }
-      tilesForwardTo(gameState, gameState.progress + speed);
-      if (gameState.lives === 0) {
+      tilesForwardTo(state, state.progress + speed);
+      if (state.lives === 0) {
         // Game over logic
-        console.log("Game Over! Final Score:", gameState.score);
+        console.log("Game Over! Final Score:", state.score);
         // Reset the game state for a new game
-        gameState.reset();
+        state.reset();
+      }
+    }
+  }
+
+  function handleAction(state, action, payload) {
+    switch (action) {
+      case ACTIONS.OPEN_MENU:
+        state.menuState.previous.push(state.menuState.current);
+        state.menuState.current = payload; // payload should be the new menu object
+        state.menuState.selectedIdx = 0; // Reset selection
+        break;
+      case ACTIONS.CLOSE_MENU:
+        if (state.menuState.previous.length > 0) {
+          state.menuState.current = state.menuState.previous.pop();
+        } else {
+          state.menuState.current = null; // No menu open
+        }
+        state.menuState.selectedIdx = 0; // Reset selection
+        break;
+      case ACTIONS.RESTART_GAME:
+        state.reset();
+        state.menuState.current = null; // Close menu
+        break;
+    }
+  }
+
+  function handleMenuInput(state, input) {
+    const menuState = state.menuState;
+    const opts = state.menuState.current.options;
+    if (input.newKeys.has(UP)) {
+      menuState.selectedIdx =
+        (menuState.selectedIdx - 1 + opts.length) % opts.length;
+    } else if (input.newKeys.has(DOWN)) {
+      menuState.selectedIdx =
+        (menuState.selectedIdx + 1) % opts.length;
+    } else if (input.newKeys.has(SELECT)) {
+      const opt = opts[menuState.selectedIdx];
+      // if (opt.action) opt.action(menuState);
+      handleAction(state, opt.action, opt.payload);
+    } else if (input.newKeys.has(BACK)) {
+      handleAction(state, ACTIONS.CLOSE_MENU);
+    }
+  }
+
+  function drawMenu(ctx, menuState) {
+    const options = { ...menuState.current.options };
+    if (menuState.previous.length > 0) {
+
+    }
+    const menuText = menuState.current.options.map(opt => opt.label);
+
+    const lineHeight = 12;
+    const menuMargin = 24;
+    const menuHeight = menuText.length * lineHeight + menuMargin * 2;
+    const menuWidth = canvas.width * 0.75;
+    const menuLeft = (canvas.width - menuWidth) / 2;
+    const menuTop = (canvas.height - menuHeight) / 2;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#500';
+    ctx.strokeRect(menuLeft + 10*Math.sin(state.ticks/30), menuTop + 10*Math.cos(state.ticks/30), menuWidth, menuHeight);
+    ctx.strokeStyle = '#a00';
+    ctx.strokeRect(menuLeft, menuTop, menuWidth, menuHeight);
+    ctx.fillStyle = '#fff';
+    ctx.font = '12px monospace';
+
+    for (let i = 0; i < menuText.length; i++) {
+      ctx.fillText(menuText[i], menuLeft + menuMargin, menuTop + menuMargin + (i+1) * lineHeight - 1);
+      if (i === menuState.selectedIdx) {
+        // Draw a red dot next to the selected option
+        ctx.fillStyle = '#f00';
+        ctx.beginPath();
+        // Draw a 4 pixel circle at the left of the text
+        ctx.arc(menuLeft + menuMargin - 9, menuTop + menuMargin + (i+1) * lineHeight - 5, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
       }
     }
   }
@@ -768,32 +869,28 @@ window.addEventListener('load', () => {
     ctx.fillStyle = '#0000aa';
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    drawStarfield(ctx, ticks);
-    drawTrack(ctx, gameState);
-    drawBin(ctx);
-    drawTilesOnTrack(ctx, gameState);
-    drawTilesInBin(ctx, gameState);
-    drawPaddleAndTiles(ctx, gameState);
-    drawHUD(ctx, gameState);
+    if (state.menuState.current) {
+      drawMenu(ctx, state.menuState);
+    } else {
+      drawStarfield(ctx, state.ticks);
+      drawTrack(ctx, state);
+      drawBin(ctx);
+      drawTilesOnTrack(ctx, state);
+      drawTilesInBin(ctx, state);
+      drawPaddleAndTiles(ctx, state);
+      drawHUD(ctx, state);
+    }
   }
 
   function gameLoop(currentTime) {
-    if (ticks % EVERY_NTH_FRAME === 0) {
+
+    if (state.ticks % EVERY_NTH_FRAME === 0) {
       const deltaTime = (currentTime - lastTime) / 1000;
       update(deltaTime);
-      if (gameState.paused) {
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.fillStyle = '#fff';
-        ctx.font = '20px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText('PAUSED', xcenter, canvas.height / 2);
-        return;
-      }
       draw();
       lastTime = currentTime;
     }
-    ticks++;
+    state.ticks++;
     requestAnimationFrame(gameLoop);
   }
 
