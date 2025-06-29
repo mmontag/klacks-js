@@ -4,43 +4,34 @@
  * JavaScript port started in 2025.
  */
 
-import { ACTIONS, mainMenu, pauseMenu, settingsMenu } from './ui.js';
-
-// --- Constants and Globals ---
-const ATTR_MARKED = 0x10;
-const EVERY_NTH_FRAME = 1;
-const N_COLORS_DEFAULT = 6; // Debug mode, only 2 colors
-const N_INITIAL_LIVES = 100; // Debug mode, start with 100 lives
-const WILD_COLOR = N_COLORS_DEFAULT; // Last color is wild
-const BIN_HEIGHT = 5;
-const PADDLE_STACK_HEIGHT = 5;
-const N_COLORS = 10; // 0-10, 11 colors including wild
-const TILE_BASE_WIDTH = 32;
-const TILE_BASE_HEIGHT = 12;
-const TILE_STACK_OFFSET = 9;
-const N_LANES = 5;
-const TRACK_DEPTH = 20;
-const TRACK_BACK_WIDTH = 64;
-const TRACK_FRONT_WIDTH = 136;
-const TRACK_FRONT_HEIGHT = 8;
-const TRACK_HEIGHT = 80;
-const TRACK_FRONT_Y = 144;
-const TILE_WIDTH = TRACK_FRONT_WIDTH / N_LANES;
-const BIN_TOTAL_HT = 96;
-const BIN_WIDTH = 138;
-const LIP_OFFSET = 12;
-const PADDLE_HEIGHT = 10;
-const PADDLE_WIDTH = TILE_WIDTH;
-const TOSS_DEPTH = 8;
-
-const FKGOAL_MARATHON = 0;
-const FKGOAL_SECONDS = 1;
-const FKGOAL_LINES = 2;
-const FKGOAL_DIAGONALS = 3;
-const FKGOAL_TILES = 4;
-const FKGOAL_POINTS = 5;
-const FKGOAL_HORIZONTALS = 6;
-const FKGOAL_N_TYPES = 7;
+import { ACTIONS, mainMenu, pauseMenu } from './ui.js';
+import { addPoints, lineCheck, lineClear } from './linecheck.js';
+import {
+  ATTR_MARKED,
+  BIN_HEIGHT,
+  BIN_TOTAL_HT,
+  BIN_WIDTH, EVERY_NTH_FRAME,
+  FKGOAL_MARATHON, FKGOAL_TILES,
+  LIP_OFFSET,
+  N_COLORS,
+  N_COLORS_DEFAULT,
+  N_INITIAL_LIVES,
+  N_LANES,
+  PADDLE_HEIGHT,
+  PADDLE_STACK_HEIGHT,
+  PADDLE_WIDTH,
+  TILE_BASE_HEIGHT,
+  TILE_BASE_WIDTH,
+  TILE_STACK_OFFSET,
+  TILE_WIDTH, TOSS_DEPTH,
+  TRACK_BACK_WIDTH,
+  TRACK_DEPTH,
+  TRACK_FRONT_HEIGHT,
+  TRACK_FRONT_WIDTH,
+  TRACK_FRONT_Y,
+  TRACK_HEIGHT,
+  WILD_COLOR
+} from './constants.js';
 
 // Key Aliases
 const LEFT = 'left';
@@ -227,10 +218,6 @@ function createTileSprites() {
     ctx.fillStyle = palette[2];
     ctx.fill(topFace);
     ctx.fillRect(0, height - 0.5, width, 1);
-    // ctx.fillStyle = palette[2];
-    // const sideFace = new Path2D();
-    // sideFace.moveTo(0, height); sideFace.lineTo(0, 4); sideFace.lineTo(4,0); sideFace.lineTo(4, height - 4); sideFace.closePath();
-    // ctx.fill(sideFace);
     ASSETS.tileSprites[c] = canvas;
   }
 }
@@ -300,20 +287,7 @@ function lerp(a, b, t) {
 
 // Port of fkDrawBin
 function drawBin(ctx, lefty = false) {
-
   const x1 = xcenter - TRACK_FRONT_WIDTH / 2;
-  // Draw the front of the track lanes (colored)
-  // const x2 = xcenter + TRACK_FRONT_WIDTH / 2;
-  // for (let x = 0; x < N_TRACKS; ++x) {
-  //   const l = Math.floor(x1 + (x2 - x1) * x / N_TRACKS);
-  //   const r = Math.floor(x1 + (x2 - x1) * (x + 1) / N_TRACKS - 1);
-  //   const fret = lefty ? (N_TRACKS - 1) - x : x;
-  //   for (let y = 0; y < TRACK_FRONT_HEIGHT; ++y) {
-  //     ctx.fillStyle = PALETTES.track[fret][y % 8];
-  //     ctx.fillRect(l, TRACK_FRONT_Y + y, r - l + 1, 1);
-  //   }
-  // }
-
   for (let y = 0; y < TRACK_FRONT_HEIGHT; ++y) {
     ctx.fillStyle = PALETTES.track[5][y % 8];
     ctx.fillRect(x1, TRACK_FRONT_Y + y, TRACK_FRONT_WIDTH, 1);
@@ -443,10 +417,6 @@ function drawTilesOnTrack(ctx, state) {
     const tileZ = z + zOffset;
     if (tileZ >= TRACK_DEPTH) continue; // Don't draw tiles beyond the front
 
-    // ====================================================================
-    // NEW UNIFIED PERSPECTIVE LOGIC
-    // ====================================================================
-
     // 1. Convert tileZ (0=far, 20=near) to perspective depthT (1=far, 0=near)
     // We use (TRACK_DEPTH - tileZ) so that when tileZ is high (near), depthT is low (near).
     const depthT = tileZ / TRACK_DEPTH;
@@ -470,10 +440,6 @@ function drawTilesOnTrack(ctx, state) {
     const trackLeftX = lerp(xBotLeft, xTopLeft, widthT);
     const tileLeftX = trackLeftX + (lane * tileWidth);
 
-    // ====================================================================
-    // END of new logic
-    // ====================================================================
-
     // Get the sprite to draw
     let tileColor = state.trackTileColor[z];
     if (tileColor === WILD_COLOR) { // Assuming you have these constants
@@ -487,7 +453,6 @@ function drawTilesOnTrack(ctx, state) {
   }
 }
 
-// --- Core Logic Functions (from track.c) ---
 function fkSrand(state, value) {
   state.seed = value;
 }
@@ -497,7 +462,6 @@ function fkRand(state) {
   return (state.seed >>> 17) & 0x7FFF;
 }
 
-// NEW: Port of init_generateTile
 function initGenerateTile(state, nColors) {
   state.nColors = Math.min(nColors, N_COLORS + 1);
   for (let i = 0; i < state.nColors; ++i) {
@@ -507,7 +471,6 @@ function initGenerateTile(state, nColors) {
   state.densityCounter = 255;
 }
 
-// NEW: Port of generateTile
 function generateTile(state) {
   const r = fkRand(state);
   let nextX = (r >> 2) & 0x03; // 0-3
@@ -531,7 +494,6 @@ function generateTile(state) {
   state.trackTileX[TRACK_DEPTH - 1] = nextX;
 }
 
-// --- FIX: Full port of shiftPaddle with DAS logic ---
 function shiftPaddle(state, input) {
   const oldPaddleX = state.paddleX;
   let dasKeys = new Set(input.newKeys);
@@ -567,7 +529,6 @@ function shiftPaddle(state, input) {
   }
 }
 
-// NEW: Port of popTileFromPaddle
 function popTileFromPaddle(state) {
   const popped = state.paddleTileColors[0];
   if (!popped) return 0;
@@ -578,7 +539,6 @@ function popTileFromPaddle(state) {
   return popped;
 }
 
-// NEW: Port of dropTileInBin
 function dropTileInBin(state) {
   if (state.binTileColor[BIN_HEIGHT - 1][state.paddleX]) return; // Column is full
   const popped = popTileFromPaddle(state);
@@ -622,7 +582,6 @@ function tossTileToTrack(state) {
   }
 }
 
-// NEW: Port of tryCatching
 function tryCatching(state) {
   if (state.trackTileX[0] !== state.paddleX) return false; // Must be under the paddle
   if (state.paddleTileColors[PADDLE_STACK_HEIGHT - 1] !== 0) return false; // Paddle is full
@@ -642,7 +601,6 @@ function tryCatching(state) {
   return true;
 }
 
-// NEW: Port of tilesForwardBy1
 function tilesForwardBy1(state) {
   if (state.trackTileColor[0]) { // A tile has reached the end
     if (!tryCatching(state)) {
@@ -669,7 +627,6 @@ function tilesForwardBy1(state) {
   }
 }
 
-// NEW: Port of tilesForwardTo
 function tilesForwardTo(state, new_progress) {
   while (Math.floor(state.progress) < Math.floor(new_progress)) {
     tilesForwardBy1(state);
@@ -687,13 +644,6 @@ function drawHUD(ctx, state) {
   ctx.fillText(`Score: ${state.score}`, 10, lineHeight * y++);
   ctx.fillText(`Lives: ${state.lives}`, 10, lineHeight * y++);
   ctx.fillText(`Chain: ${state.chain}`, 10, lineHeight * y++);
-  ctx.fillText(`Last Color: ${state.history[state.nColors - 1] + 1}`, 10, lineHeight * y++);
-  // ctx.fillText(`Wave: ${state.wave + 1}`, 10, lineHeight * y++);
-  // ctx.fillText(`Goal: ${state.goalCount}/${state.goal}`, 10, lineHeight * y++);
-  // const goalTypes = [
-  //   'Marathon', 'Seconds', 'Lines', 'Diagonals', 'Tiles', 'Points', 'Horizontals'
-  // ];
-  // ctx.fillText(`Goal Type: ${goalTypes[state.goalType] || 'Unknown'}`, 10, lineHeight * y++);
 }
 
 
@@ -818,7 +768,7 @@ window.addEventListener('load', () => {
         (menuState.selectedIdx + 1) % opts.length;
     } else if (input.newKeys.has(SELECT)) {
       const opt = opts[menuState.selectedIdx];
-      // if (opt.action) opt.action(menuState);
+      // if (opt.action) opt.action(state);
       handleAction(state, opt.action, opt.payload);
     } else if (input.newKeys.has(BACK)) {
       handleAction(state, ACTIONS.CLOSE_MENU);
@@ -826,10 +776,6 @@ window.addEventListener('load', () => {
   }
 
   function drawMenu(ctx, menuState) {
-    const options = { ...menuState.current.options };
-    if (menuState.previous.length > 0) {
-
-    }
     const menuText = menuState.current.options.map(opt => opt.label);
 
     const lineHeight = 12;
@@ -846,6 +792,8 @@ window.addEventListener('load', () => {
     ctx.strokeStyle = '#a00';
     ctx.strokeRect(menuLeft, menuTop, menuWidth, menuHeight);
     ctx.fillStyle = '#fff';
+    ctx.font = '900 25px Avenir';
+    ctx.fillText(menuState.current.title, menuLeft, menuTop - 8);
     ctx.font = '12px monospace';
 
     for (let i = 0; i < menuText.length; i++) {
@@ -863,9 +811,6 @@ window.addEventListener('load', () => {
   }
 
   function draw() {
-    // In the original, the background isn't cleared every frame,
-    // but sprites are erased by blitting the static BG over them.
-    // For now, we clear and redraw everything.
     ctx.fillStyle = '#0000aa';
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
@@ -897,286 +842,3 @@ window.addEventListener('load', () => {
   console.log("Klacks.js Initialized. Starting game loop.");
   requestAnimationFrame(gameLoop);
 });
-
-
-function addPoints(state, nPoints) {
-  state.score += nPoints;
-  if (state.goalType === FKGOAL_POINTS) {
-    state.goalCount += nPoints;
-  }
-}
-
-function findHorz(state) {
-  state.lastlc.horizontals[0] = 0;
-  state.lastlc.horizontals[1] = 0;
-  state.lastlc.horizontals[2] = 0;
-
-  for (let y = 0; y < BIN_HEIGHT; ++y) {
-    let left = 0;
-    while (left + 2 < N_LANES) {
-      let x = left + 1;
-      let nextLeft = x;
-      let matchColor = state.binTileColor[y][left] & 0x0F;
-      if (matchColor === 0) {
-        // Skip empty space
-        left = nextLeft;
-        continue;
-      }
-      while (x < N_LANES) {
-        let blkHere = state.binTileColor[y][x] & 0x0F;
-        if (blkHere === 0) {
-          // empty space
-          nextLeft = x + 1;
-          break;
-        } else if (blkHere === WILD_COLOR) {
-          x += 1;
-        } else if (matchColor === WILD_COLOR || matchColor === blkHere) {
-          // the trick to finding overlapping wild-tile matches is to
-          // start the next search at the block after the nonwild tile
-          nextLeft = x + 1;
-          x += 1;
-          matchColor = blkHere;
-        } else {
-          break;
-        }
-      }
-      let matchLen = x - left;
-      if (matchLen >= 3) {
-        state.lastlc.horizontals[matchLen - 3] += 1;
-        for (let x1 = left; x1 < x; ++x1) {
-          state.binTileColor[y][x1] |= ATTR_MARKED;
-        }
-      }
-      left = nextLeft;
-    }
-  }
-}
-
-function findVert(state) {
-  state.lastlc.verticals[0] = 0;
-  state.lastlc.verticals[1] = 0;
-  state.lastlc.verticals[2] = 0;
-
-  for (let x = 0; x < N_LANES; ++x) {
-    let bottom = 0;
-    while (bottom + 2 < BIN_HEIGHT) {
-      let y = bottom + 1;
-      let nextBottom = y;
-      let matchColor = state.binTileColor[bottom][x] & 0x0F;
-      if (matchColor === 0) {
-        // Skip empty space
-        bottom = nextBottom;
-        continue;
-      }
-      while (y < BIN_HEIGHT) {
-        let blkHere = state.binTileColor[y][x] & 0x0F;
-        if (blkHere === 0) {
-          // empty space
-          nextBottom = y + 1;
-          break;
-        } else if (blkHere === WILD_COLOR) {
-          y += 1;
-        } else if (matchColor === WILD_COLOR || matchColor === blkHere) {
-          // the trick to finding overlapping wild-tile matches is to
-          // start the next search at the block after the nonwild tile
-          nextBottom = y + 1;
-          y += 1;
-          matchColor = blkHere;
-        } else {
-          break;
-        }
-      }
-      let matchLen = y - bottom;
-      if (matchLen >= 3) {
-        state.lastlc.verticals[matchLen - 3] += 1;
-        for (let y1 = bottom; y1 < y; ++y1) {
-          state.binTileColor[y1][x] |= ATTR_MARKED;
-        }
-      }
-      bottom = nextBottom;
-    }
-  }
-}
-
-function findDiag(state) {
-  state.lastlc.diagonals[0] = 0;
-  state.lastlc.diagonals[1] = 0;
-  state.lastlc.diagonals[2] = 0;
-
-  // Bottom-left to top-right diagonals
-  for (let y = -2; y < BIN_HEIGHT - 2; ++y) {
-    let left = 0;
-    if (y < 0) {
-      left = -y;
-    }
-    while (left + 2 < N_LANES && left + y < BIN_HEIGHT) {
-      let x = left + 1;
-      let nextLeft = x;
-      let matchColor = state.binTileColor[y + left][left] & 0x0F;
-      if (matchColor === 0) {
-        // Skip empty space
-        left = nextLeft;
-        continue;
-      }
-      while (x < N_LANES && x + y < BIN_HEIGHT) {
-        let blkHere = state.binTileColor[y + x][x] & 0x0F;
-        if (blkHere === 0) {
-          // empty space
-          nextLeft = x + 1;
-          break;
-        } else if (blkHere === WILD_COLOR) {
-          x += 1;
-        } else if (matchColor === WILD_COLOR || matchColor === blkHere) {
-          // the trick to finding overlapping wild-tile matches is to
-          // start the next search at the block after the nonwild tile
-          nextLeft = x + 1;
-          x += 1;
-          matchColor = blkHere;
-        } else {
-          break;
-        }
-      }
-      let matchLen = x - left;
-      if (matchLen >= 3) {
-        state.lastlc.diagonals[matchLen - 3] += 1;
-        for (let x1 = left; x1 < x; ++x1) {
-          state.binTileColor[y + x1][x1] |= ATTR_MARKED;
-        }
-      }
-      left = nextLeft;
-    }
-  }
-
-  // Top-left to bottom-right diagonals
-  for (let y = 2; y < BIN_HEIGHT + 2; ++y) {
-    let left = 0;
-    if (y > BIN_HEIGHT - 1) {
-      left = y - (BIN_HEIGHT - 1);
-    }
-    while (left + 2 < N_LANES && y - left >= 2) {
-      let x = left + 1;
-      let nextLeft = x;
-      let matchColor = state.binTileColor[y - left][left] & 0x0F;
-      if (matchColor === 0) {
-        // Skip empty space
-        left = nextLeft;
-        continue;
-      }
-      while (x < N_LANES && y - x >= 0) {
-        let blkHere = state.binTileColor[y - x][x] & 0x0F;
-        if (blkHere === 0) {
-          // empty space
-          nextLeft = x + 1;
-          break;
-        } else if (blkHere === WILD_COLOR) {
-          x += 1;
-        } else if (matchColor === WILD_COLOR || matchColor === blkHere) {
-          // the trick to finding overlapping wild-tile matches is to
-          // start the next search at the block after the nonwild tile
-          nextLeft = x + 1;
-          x += 1;
-          matchColor = blkHere;
-        } else {
-          break;
-        }
-      }
-      let matchLen = x - left;
-      if (matchLen >= 3) {
-        state.lastlc.diagonals[matchLen - 3] += 1;
-        for (let x1 = left; x1 < x; ++x1) {
-          state.binTileColor[y - x1][x1] |= ATTR_MARKED;
-        }
-      }
-      left = nextLeft;
-    }
-  }
-}
-
-function lineClear(state) {
-  for (let x = 0; x < N_LANES; ++x) {
-    // Clear marked tiles
-    for (let y = 0; y < BIN_HEIGHT; ++y) {
-      if (ATTR_MARKED & state.binTileColor[y][x]) {
-        state.binTileColor[y][x] = 0;
-      }
-    }
-
-    // Drop tiles down to fill gaps
-    let dsty = 0;
-    for (let y = 0; y < BIN_HEIGHT; ++y) {
-      const srcTile = state.binTileColor[y][x];
-      if (srcTile) {
-        if (dsty < y) {
-          state.binTileColor[y][x] = 0;
-          state.binTileColor[dsty][x] = srcTile;
-          state.soundsToPlay.add('DROP');
-        }
-        ++dsty;
-      }
-    }
-  }
-  state.needLineCheck = true;
-}
-
-function lineCheck(state) {
-  let nClears = 0;
-
-  state.needLineCheck = false;
-  findHorz(state);
-  nClears += state.lastlc.horizontals[0]
-    + state.lastlc.horizontals[1]
-    + state.lastlc.horizontals[2];
-  findVert(state);
-  nClears += state.lastlc.verticals[0]
-    + state.lastlc.verticals[1]
-    + state.lastlc.verticals[2];
-  findDiag(state);
-  nClears += state.lastlc.diagonals[0]
-    + state.lastlc.diagonals[1]
-    + state.lastlc.diagonals[2];
-
-  if (nClears > 0) {
-    state.soundsToPlay.add('LINE');
-    state.chain += nClears;
-    let pointsNow = 0;
-    state.lineClearFreezeTime = 60;
-
-    // this won't ever get taken, but it's there because a future
-    // update might include 0-lcd mode
-    if (state.lineClearFreezeTime === 0) {
-      lineClear(state);
-    }
-    pointsNow +=  1000 * state.lastlc.horizontals[0];
-    pointsNow +=  5000 * state.lastlc.horizontals[1];
-    pointsNow += 10000 * state.lastlc.horizontals[2];
-    pointsNow +=    50 * state.lastlc.verticals[0];
-    pointsNow += 10000 * state.lastlc.verticals[1];
-    pointsNow += 15000 * state.lastlc.verticals[2];
-    pointsNow +=  5000 * state.lastlc.diagonals[0];
-    pointsNow += 10000 * state.lastlc.diagonals[1];
-    pointsNow += 20000 * state.lastlc.diagonals[2];
-    state.lastLCPoints = pointsNow;
-    addPoints(state, pointsNow * state.chain);
-
-    const linesH = state.lastlc.horizontals[0]
-      + 2 * state.lastlc.horizontals[1]
-      + 3 * state.lastlc.horizontals[2];
-    const linesV = state.lastlc.verticals[0]
-      + 2 * state.lastlc.verticals[1]
-      + 3 * state.lastlc.verticals[2];
-    const linesD = state.lastlc.diagonals[0]
-      + 2 * state.lastlc.diagonals[1]
-      + 3 * state.lastlc.diagonals[2];
-    if (state.goalType === FKGOAL_LINES) {
-      state.goalCount += linesH;
-    }
-    if (state.goalType === FKGOAL_LINES || state.goalType === FKGOAL_HORIZONTALS) {
-      state.goalCount += linesV;
-    }
-    if (state.goalType === FKGOAL_LINES || state.goalType === FKGOAL_DIAGONALS) {
-      state.goalCount += linesD;
-    }
-  } else {
-    state.chain = 0;
-  }
-}
