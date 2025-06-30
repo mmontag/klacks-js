@@ -249,7 +249,7 @@ export function lineCheck(state) {
     state.soundsToPlay.add('LINE');
     state.chain += nClears;
     let pointsNow = 0;
-    state.lineClearFreezeTime = 60;
+    state.lineClearFreezeTime = 1.0;
 
     // this won't ever get taken, but it's there because a future
     // update might include 0-lcd mode

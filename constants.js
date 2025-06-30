@@ -1,4 +1,5 @@
 export const ATTR_MARKED = 0x10;
+export const FRETS_PER_SECOND = 4;
 export const EVERY_NTH_FRAME = 1;
 export const N_COLORS_DEFAULT = 6; // Debug mode, only 2 colors
 export const N_INITIAL_LIVES = 100; // Debug mode, start with 100 lives
@@ -24,11 +25,11 @@ export const PADDLE_HEIGHT = 10;
 export const PADDLE_WIDTH = TILE_WIDTH;
 export const TOSS_DEPTH = 8;
 
-export const FKGOAL_MARATHON = 0;
-export const FKGOAL_SECONDS = 1;
-export const FKGOAL_LINES = 2;
-export const FKGOAL_DIAGONALS = 3;
-export const FKGOAL_TILES = 4;
-export const FKGOAL_POINTS = 5;
-export const FKGOAL_HORIZONTALS = 6;
+export const FKGOAL_MARATHON = 'Marathon';
+export const FKGOAL_SECONDS = 'Seconds';
+export const FKGOAL_LINES = 'Lines';
+export const FKGOAL_DIAGONALS = 'Diagonals';
+export const FKGOAL_TILES = 'Tiles';
+export const FKGOAL_POINTS = 'Points';
+export const FKGOAL_HORIZONTALS = 'Horizontals';
 export const FKGOAL_N_TYPES = 7;

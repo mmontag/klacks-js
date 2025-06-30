@@ -1,3 +1,5 @@
+import { FKGOAL_MARATHON, FKGOAL_TILES } from './constants.js';
+
 export const ACTIONS = {
   OPEN_MENU: 'open',
   CLOSE_MENU: 'close',
@@ -7,13 +9,15 @@ export const ACTIONS = {
 export const MAIN_MENU = 'mainMenu';
 export const PAUSE_MENU = 'pauseMenu';
 export const SETTINGS_MENU = 'settingsMenu';
+export const GAME_SELECT_MENU = 'gameSelectMenu';
 
 const mainMenu = {
   title: 'KLAX REBORN',
   options: [
     {
       label: 'Start Game',
-      action: ACTIONS.RESTART_GAME,
+      action: ACTIONS.OPEN_MENU,
+      payload: GAME_SELECT_MENU,
     },
     {
       label: 'Settings',
@@ -22,6 +26,29 @@ const mainMenu = {
     },
   ],
 };
+
+const gameSelectMenu = {
+  title: 'Select Mode',
+  options: [
+    {
+      label: '100 Tiles',
+      action: ACTIONS.RESTART_GAME,
+      payload: {
+        goalType: FKGOAL_TILES,
+        goalTarget: 100,
+        lives: 5,
+      },
+    },
+    {
+      label: 'Marathon',
+      action: ACTIONS.RESTART_GAME,
+      payload: {
+        goalType: FKGOAL_MARATHON,
+        lives: 5,
+      }
+    }
+  ],
+}
 
 const settingsMenu = {
   title: 'Settings',
@@ -64,4 +91,5 @@ export const MENU_MAP = {
   [MAIN_MENU]: mainMenu,
   [PAUSE_MENU]: pauseMenu,
   [SETTINGS_MENU]: settingsMenu,
+  [GAME_SELECT_MENU]: gameSelectMenu,
 };

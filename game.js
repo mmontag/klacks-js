@@ -14,6 +14,7 @@ import {
   EVERY_NTH_FRAME,
   FKGOAL_MARATHON,
   FKGOAL_TILES,
+  FRETS_PER_SECOND,
   LIP_OFFSET,
   N_COLORS,
   N_COLORS_DEFAULT,
@@ -96,32 +97,30 @@ class GameState {
     this.trackTileX[TRACK_DEPTH - 1] = nextX;
   }
 
-  reset() {
+  reset(config = {}) {
     this.seed = Date.now();
     this.density = 12;
+    this.nColors = 0;
+    this.lives = config.lives ?? N_INITIAL_LIVES;
+    this.goalType = config.goalType ?? FKGOAL_MARATHON;
+    this.goalTarget = config.goalTarget ?? 0;
+
+    this.progress = 0;
     this.densityCounter = 255;
     this.history = Array(N_COLORS + 1).fill(0);
-    this.nColors = 0;
-    this.progress = 0;
-    this.trackTileX = new Array(TRACK_DEPTH).fill(0);
-    this.trackTileColor = new Array(TRACK_DEPTH).fill(0);
     this.paddleX = Math.floor(N_LANES / 2);
     this.paddleTileColors = new Array(PADDLE_STACK_HEIGHT).fill(0);
+    this.trackTileX = new Array(TRACK_DEPTH).fill(0);
+    this.trackTileColor = new Array(TRACK_DEPTH).fill(0);
     this.binTileColor = Array(BIN_HEIGHT).fill(0).map(() => new Array(N_LANES).fill(0));
     this.needLineCheck = false;
-    this.lineClearFreezeTime = 0;
     this.lastlc = { horizontals: [0, 0, 0], verticals: [0, 0, 0], diagonals: [0, 0, 0] };
-    this.chain = 0;
-    this.lives = N_INITIAL_LIVES;
-    this.waveSet = 0;
-    this.wave = 0;
-    this.goalType = FKGOAL_MARATHON;
     this.goalCount = 0;
-    this.goalTarget = 0;
+    this.chain = 0;
     this.score = 0;
-    this.waveTime = 0;
     this.lastLCPoints = 0;
     this.soundsToPlay = new Set();
+    this.lineClearFreezeTime = 0;
     this.ticks = 0;
     this.menuState = { current: MENU_MAP[MAIN_MENU], previous: [], selectedIdx: 0 };
     this.initGenerateTile(N_COLORS_DEFAULT);
@@ -212,14 +211,15 @@ class Game {
     }
 
     if (this.state.lineClearFreezeTime > 0) {
-      this.state.lineClearFreezeTime--;
-      if (this.state.lineClearFreezeTime === 0) {
+      this.state.lineClearFreezeTime -= deltaTime;
+      if (this.state.lineClearFreezeTime <= 0) {
+        this.state.lineClearFreezeTime = 0;
         lineClear(this.state);
       }
     } else {
-      let speed = 0.1;
+      let speed = FRETS_PER_SECOND;
       if (this.input.keys.has(FASTER)) speed *= 4;
-      this.tilesForwardTo(this.state.progress + speed);
+      this.tilesForwardTo(this.state.progress + speed * deltaTime);
       
       if (this.state.lives === 0) {
         console.log("Game Over! Final Score:", this.state.score);
@@ -430,12 +430,19 @@ class Game {
   }
 
   drawHUD() {
+    const state = this.state;
     const lineHeight = 10; let y = 2;
     this.ctx.fillStyle = '#ffffff'; this.ctx.font = '10px monospace';
     this.ctx.textAlign = 'left';
-    this.ctx.fillText(`Score: ${this.state.score}`, 10, lineHeight * y++);
-    this.ctx.fillText(`Lives: ${this.state.lives}`, 10, lineHeight * y++);
-    this.ctx.fillText(`Chain: ${this.state.chain}`, 10, lineHeight * y++);
+    this.ctx.fillText(`Score: ${state.score}`, 10, lineHeight * y++);
+    this.ctx.fillText(`Lives: ${state.lives}`, 10, lineHeight * y++);
+    this.ctx.fillText(`Chain: ${state.chain}`, 10, lineHeight * y++);
+    if (state.lineClearFreezeTime) {
+      this.ctx.fillText(`${state.lastLCPoints} !`, 10, lineHeight * y++);
+    }
+    if (state.goalType !== FKGOAL_MARATHON) {
+      this.ctx.fillText(`${state.goalTarget - state.goalCount} ${state.goalType} to go`, 10, lineHeight * y++);
+    }
   }
 
   drawStarfield() {
@@ -476,7 +483,7 @@ class Game {
     this.ctx.strokeStyle = '#a00';
     this.ctx.strokeRect(menuLeft, menuTop, menuWidth, menuHeight);
     this.ctx.fillStyle = '#fff';
-    this.ctx.font = '900 25px Avenir';
+    this.ctx.font = '22px Avenir';
     this.ctx.fillText(menu.title, menuLeft, menuTop - 8);
     this.ctx.font = '12px monospace';
 
@@ -505,7 +512,7 @@ class Game {
         menuState.selectedIdx = 0;
         break;
       case ACTIONS.RESTART_GAME:
-        this.state.reset();
+        this.state.reset(payload);
         this.state.menuState.current = null;
         break;
     }
