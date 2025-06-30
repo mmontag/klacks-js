@@ -4,7 +4,26 @@ export const ACTIONS = {
   RESTART_GAME: 'restart',
 }
 
-export const settingsMenu = {
+export const MAIN_MENU = 'mainMenu';
+export const PAUSE_MENU = 'pauseMenu';
+export const SETTINGS_MENU = 'settingsMenu';
+
+const mainMenu = {
+  title: 'KLAX REBORN',
+  options: [
+    {
+      label: 'Start Game',
+      action: ACTIONS.RESTART_GAME,
+    },
+    {
+      label: 'Settings',
+      action: ACTIONS.OPEN_MENU,
+      payload: SETTINGS_MENU,
+    },
+  ],
+};
+
+const settingsMenu = {
   title: 'Settings',
   options: [
     {
@@ -22,22 +41,7 @@ export const settingsMenu = {
   ]
 }
 
-export const mainMenu = {
-  title: 'KLAX REBORN',
-  options: [
-    {
-      label: 'Start Game',
-      action: ACTIONS.RESTART_GAME,
-    },
-    {
-      label: 'Settings',
-      action: ACTIONS.OPEN_MENU,
-      payload: settingsMenu,
-    },
-  ],
-};
-
-export const pauseMenu = {
+const pauseMenu = {
   title: 'Paused',
   options: [
     {
@@ -51,7 +55,13 @@ export const pauseMenu = {
     {
       label: 'Main Menu',
       action: ACTIONS.OPEN_MENU,
-      payload: mainMenu,
+      payload: MAIN_MENU,
     }
   ]
+};
+
+export const MENU_MAP = {
+  [MAIN_MENU]: mainMenu,
+  [PAUSE_MENU]: pauseMenu,
+  [SETTINGS_MENU]: settingsMenu,
 };
