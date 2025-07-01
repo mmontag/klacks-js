@@ -33,3 +33,5 @@ export const FKGOAL_TILES = 'Tiles';
 export const FKGOAL_POINTS = 'Points';
 export const FKGOAL_HORIZONTALS = 'Horizontals';
 export const FKGOAL_N_TYPES = 7;
+
+export const SIMULATION_TIMESTEP = 1 / 120;

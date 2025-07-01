@@ -22,7 +22,7 @@ import {
   N_LANES,
   PADDLE_HEIGHT,
   PADDLE_STACK_HEIGHT,
-  PADDLE_WIDTH,
+  PADDLE_WIDTH, SIMULATION_TIMESTEP,
   TILE_BASE_HEIGHT,
   TILE_BASE_WIDTH,
   TILE_STACK_OFFSET,
@@ -36,6 +36,7 @@ import {
   TRACK_HEIGHT,
   WILD_COLOR
 } from './constants.js';
+import { LocalBroker } from './broker.js';
 
 // --- Key Aliases & Constants ---
 const LEFT = 'left';
@@ -58,12 +59,19 @@ const KEY_MAP = {
 const PALETTES = { track: [], tile: [] };
 const ASSETS = { tileSprites: [] };
 
+const MODE = {
+  PLAYING: 'playing',
+  MENU: 'menu',
+  SUMMARY: 'summary',
+  HIGH_SCORES: 'high_scores',
+};
+
 // --- Utility Functions (Stateless Helpers) ---
 function makecol(r, g, b) { return `rgb(${r}, ${g}, ${b})`; }
 function lerp(a, b, t) { return a + (b - a) * t; }
 
 // --- Game State & Input ---
-class GameState {
+class BoardState {
   constructor() {
     this.reset();
   }
@@ -76,8 +84,6 @@ class GameState {
   initGenerateTile(nColors) {
     this.nColors = Math.min(nColors, N_COLORS + 1);
     for (let i = 0; i < this.nColors; ++i) this.history[i] = i;
-    this.density = 12;
-    this.densityCounter = 255;
   }
 
   generateTile() {
@@ -122,13 +128,13 @@ class GameState {
     this.soundsToPlay = new Set();
     this.lineClearFreezeTime = 0;
     this.ticks = 0;
-    this.menuState = { current: MENU_MAP[MAIN_MENU], previous: [], selectedIdx: 0 };
     this.initGenerateTile(N_COLORS_DEFAULT);
   }
 }
 
 class InputHandler {
-  constructor() {
+  constructor(broker) {
+    this.broker = broker;
     this.keys = new Set();
     this.lastKeys = new Set();
     this.newKeys = new Set();
@@ -136,12 +142,41 @@ class InputHandler {
     this.dasCharge = 0;
 
     window.addEventListener('keydown', (e) => {
-      if (KEY_MAP[e.code]) {
-        this.keys.add(KEY_MAP[e.code]);
+      const action = KEY_MAP[e.code];
+      if (action) {
+        this.keys.add(action);
         e.preventDefault();
+
+        if (this.broker) {
+          this.broker.send({
+            type: 'input',
+            payload: {
+              type: 'keydown',
+              action: action,
+              time: performance.now(),
+            },
+          });
+        }
       }
     });
-    window.addEventListener('keyup', (e) => { if (KEY_MAP[e.code]) this.keys.delete(KEY_MAP[e.code]); });
+
+    window.addEventListener('keyup', (e) => {
+      const action = KEY_MAP[e.code];
+      if (action) {
+        this.keys.delete(action);
+
+        if (this.broker) {
+          this.broker.send({
+            type: 'input',
+            payload: {
+              type: 'keyup',
+              action: action,
+              time: performance.now(),
+            },
+          });
+        }
+      }
+    });
   }
 
   update() {
@@ -159,46 +194,101 @@ class Game {
     const canvas = document.getElementById(canvasId);
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.xcenter = Math.floor(canvas.width / 2);
+    this.menuState = { current: MENU_MAP[MAIN_MENU], previous: [], selectedIdx: 0 };
 
     /**
-     * @type {GameState}
+     * @type {BoardState}
      */
-    this.state = new GameState();
+    this.boardState = new BoardState();
     this.input = new InputHandler();
 
     this.setupPalettes();
     this.createTileSprites();
 
     this.lastTime = 0;
+    this.accumulator = 0;
     this.gameLoop = this.gameLoop.bind(this);
+    this.broker = null;
+    this.isHost = false;
   }
 
   start() {
     console.log("Klacks.js Initialized. Starting game loop.");
-    requestAnimationFrame(this.gameLoop);
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const mode = urlParams.get('mode');
+
+    if (mode === 'host') {
+      this.isHost = true;
+      this.broker = new LocalBroker('klax-game');
+      console.log("Running as HOST. Open a new tab with '?mode=client' to connect.");
+      // Send the initial state to any listening clients
+      this.broker.send({ type: 'init', seed: this.boardState.seed, config: { lives: this.boardState.lives } });
+    } else if (mode === 'client') {
+      this.isHost = false;
+      this.broker = new LocalBroker('klax-game');
+      console.log("Running as CLIENT. Waiting for host data...");
+
+      this.broker.onmessage = (data) => {
+        // The client is just a replay machine. It only reacts to messages.
+        switch (data.type) {
+          case 'init':
+            // Initialize the game state to be identical to the host's
+            console.log('Received init data from host. Syncing state.');
+            this.boardState = new BoardState(); // Create a fresh state
+            this.boardState.seed = data.seed; // IMPORTANT: Sync the seed
+            this.boardState.lives = data.config.lives;
+            break;
+          case 'input':
+            // We received an input event from the host.
+            // We would add this to our input buffer to be processed by our
+            // "ghost" simulation in fixedUpdate.
+            console.log('Received input:', data.payload);
+            break;
+        }
+      };
+    }
+
+    this.lastTime = performance.now();
+    this.gameLoop(this.lastTime);
   }
 
   gameLoop(currentTime) {
-    if (this.state.ticks % EVERY_NTH_FRAME === 0) {
-      const deltaTime = (currentTime - this.lastTime) / 1000;
-      this.update(deltaTime);
-      this.draw();
-      this.lastTime = currentTime;
+    // It's good practice to calculate deltaTime here
+    const deltaTime = (this.lastTime) ? (currentTime - this.lastTime) / 1000 : 0;
+    this.lastTime = currentTime;
+
+    // Add the real time elapsed to our accumulator
+    this.accumulator += deltaTime;
+
+    // Process the accumulated time in fixed-step chunks
+    while (this.accumulator >= SIMULATION_TIMESTEP) {
+      // Call a new method for the deterministic update
+      this.fixedUpdate(SIMULATION_TIMESTEP);
+
+      // Decrease the accumulator by one chunk
+      this.accumulator -= SIMULATION_TIMESTEP;
     }
-    this.state.ticks++;
+
+    // The draw call is independent and can run as fast as possible
+    this.draw();
+
     requestAnimationFrame(this.gameLoop);
   }
 
-  update(deltaTime) {
+
+
+  fixedUpdate(deltaTime) {
+    this.boardState.ticks++;
     this.input.update();
 
-    if (this.state.menuState.current) {
+    if (this.menuState.current) {
       this.handleMenuInput();
       return;
     }
 
     if (this.input.newKeys.has(ESCAPE)) {
-      this.state.menuState.current = MENU_MAP[PAUSE_MENU];
+      this.menuState.current = MENU_MAP[PAUSE_MENU];
       return;
     }
 
@@ -206,24 +296,24 @@ class Game {
     if (this.input.newKeys.has(DROP)) this.dropTileInBin();
     if (this.input.newKeys.has(TOSS)) this.tossTileToTrack();
 
-    if (this.state.needLineCheck) {
-      lineCheck(this.state);
+    if (this.boardState.needLineCheck) {
+      lineCheck(this.boardState);
     }
 
-    if (this.state.lineClearFreezeTime > 0) {
-      this.state.lineClearFreezeTime -= deltaTime;
-      if (this.state.lineClearFreezeTime <= 0) {
-        this.state.lineClearFreezeTime = 0;
-        lineClear(this.state);
+    if (this.boardState.lineClearFreezeTime > 0) {
+      this.boardState.lineClearFreezeTime -= deltaTime;
+      if (this.boardState.lineClearFreezeTime <= 0) {
+        this.boardState.lineClearFreezeTime = 0;
+        lineClear(this.boardState);
       }
     } else {
       let speed = FRETS_PER_SECOND;
       if (this.input.keys.has(FASTER)) speed *= 4;
-      this.tilesForwardTo(this.state.progress + speed * deltaTime);
+      this.tilesForwardTo(this.boardState.progress + speed * deltaTime);
       
-      if (this.state.lives === 0) {
-        console.log("Game Over! Final Score:", this.state.score);
-        this.state.reset();
+      if (this.boardState.lives === 0) {
+        console.log("Game Over! Final Score:", this.boardState.score);
+        this.boardState.reset();
       }
     }
   }
@@ -232,7 +322,7 @@ class Game {
     this.ctx.fillStyle = '#0000aa';
     this.ctx.clearRect(0, 0, this.ctx.canvas.width, this.ctx.canvas.height);
 
-    if (this.state.menuState.current) {
+    if (this.menuState.current) {
       this.drawMenu();
     } else {
       this.drawStarfield();
@@ -354,7 +444,7 @@ class Game {
   }
 
   drawPaddleAndTiles() {
-    const state = this.state, ctx = this.ctx;
+    const state = this.boardState, ctx = this.ctx;
     const paddleX = this.xcenter - TRACK_FRONT_WIDTH / 2 + state.paddleX * TILE_WIDTH + (TILE_WIDTH / 2) - (PADDLE_WIDTH / 2);
     const numTilesOnPaddle = this.countTilesOnPaddle();
     const paddleY = TRACK_FRONT_Y + TRACK_FRONT_HEIGHT + TILE_STACK_OFFSET * numTilesOnPaddle;
@@ -373,7 +463,7 @@ class Game {
   }
 
   drawTilesInBin() {
-    const state = this.state, ctx = this.ctx;
+    const state = this.boardState, ctx = this.ctx;
     const dst_w = BIN_WIDTH / N_LANES, dst_h = TILE_BASE_HEIGHT;
     const floorY = TRACK_FRONT_Y + BIN_TOTAL_HT + LIP_OFFSET;
     
@@ -397,7 +487,7 @@ class Game {
   }
 
   drawTilesOnTrack() {
-    const state = this.state, ctx = this.ctx;
+    const state = this.boardState, ctx = this.ctx;
     const yBase = TRACK_FRONT_Y, yTop = yBase - TRACK_HEIGHT;
     const xBotLeft = this.xcenter - TRACK_FRONT_WIDTH / 2, xTopLeft = this.xcenter - TRACK_BACK_WIDTH / 2;
     const vanishingHeight = (yBase - yTop) * TRACK_FRONT_WIDTH / (TRACK_FRONT_WIDTH - TRACK_BACK_WIDTH);
@@ -430,7 +520,7 @@ class Game {
   }
 
   drawHUD() {
-    const state = this.state;
+    const state = this.boardState;
     const lineHeight = 10; let y = 2;
     this.ctx.fillStyle = '#ffffff'; this.ctx.font = '10px monospace';
     this.ctx.textAlign = 'left';
@@ -457,14 +547,14 @@ class Game {
       }
     }
     for (const star of this.drawStarfield.stars) {
-      let y = (star.y + this.state.ticks * star.z * 0.01) % this.ctx.canvas.height;
+      let y = (star.y + this.boardState.ticks * star.z * 0.01) % this.ctx.canvas.height;
       this.ctx.fillStyle = star.color;
       this.ctx.fillRect(star.x, y, star.size, star.size);
     }
   }
   
   drawMenu() {
-    const menuState = this.state.menuState;
+    const menuState = this.menuState;
     const menu = menuState.current;
     const menuText = menu.options.map(opt => opt.label);
     const canvas = this.ctx.canvas;
@@ -479,7 +569,7 @@ class Game {
     this.ctx.fillRect(0, 0, canvas.width, canvas.height);
     this.ctx.lineWidth = 2;
     this.ctx.strokeStyle = '#500';
-    this.ctx.strokeRect(menuLeft + 10 * Math.sin(this.state.ticks / 30), menuTop + 10 * Math.cos(this.state.ticks / 30), menuWidth, menuHeight);
+    this.ctx.strokeRect(menuLeft + 10 * Math.sin(this.boardState.ticks / 30), menuTop + 10 * Math.cos(this.boardState.ticks / 30), menuWidth, menuHeight);
     this.ctx.strokeStyle = '#a00';
     this.ctx.strokeRect(menuLeft, menuTop, menuWidth, menuHeight);
     this.ctx.fillStyle = '#fff';
@@ -500,7 +590,7 @@ class Game {
   }
 
   handleAction(action, payload) {
-    const menuState = this.state.menuState;
+    const menuState = this.menuState;
     switch (action) {
       case ACTIONS.OPEN_MENU:
         menuState.previous.push(menuState.current);
@@ -512,14 +602,14 @@ class Game {
         menuState.selectedIdx = 0;
         break;
       case ACTIONS.RESTART_GAME:
-        this.state.reset(payload);
-        this.state.menuState.current = null;
+        this.boardState.reset(payload);
+        this.menuState.current = null;
         break;
     }
   }
 
   handleMenuInput() {
-    const menuState = this.state.menuState;
+    const menuState = this.menuState;
     const opts = menuState.current.options;
     if (this.input.newKeys.has(UP)) menuState.selectedIdx = (menuState.selectedIdx - 1 + opts.length) % opts.length;
     else if (this.input.newKeys.has(DOWN)) menuState.selectedIdx = (menuState.selectedIdx + 1) % opts.length;
@@ -533,7 +623,7 @@ class Game {
 
   // --- Game Logic Methods ---
   shiftPaddle() {
-    const state = this.state, input = this.input;
+    const state = this.boardState, input = this.input;
     const oldPaddleX = state.paddleX;
     let dasKeys = new Set(input.newKeys);
 
@@ -554,12 +644,12 @@ class Game {
   
   countTilesOnPaddle() {
     let n = 0;
-    for (; n < PADDLE_STACK_HEIGHT; n++) if (this.state.paddleTileColors[n] === 0) break;
+    for (; n < PADDLE_STACK_HEIGHT; n++) if (this.boardState.paddleTileColors[n] === 0) break;
     return n;
   }
   
   popTileFromPaddle() {
-    const state = this.state;
+    const state = this.boardState;
     const popped = state.paddleTileColors[0];
     if (!popped) return 0;
     for (let y = 0; y < PADDLE_STACK_HEIGHT - 1; y++) {
@@ -570,7 +660,7 @@ class Game {
   }
 
   dropTileInBin() {
-    const state = this.state;
+    const state = this.boardState;
     if (state.binTileColor[BIN_HEIGHT - 1][state.paddleX]) return;
     const popped = this.popTileFromPaddle();
     if (!popped) return;
@@ -585,7 +675,7 @@ class Game {
   }
   
   tossTileToTrack() {
-    const state = this.state;
+    const state = this.boardState;
     for (let z = TOSS_DEPTH; z < TRACK_DEPTH; z++) {
       if (state.trackTileColor[z] === 0) {
         const popped = this.popTileFromPaddle();
@@ -600,7 +690,7 @@ class Game {
   }
 
   tryCatching() {
-    const state = this.state;
+    const state = this.boardState;
     if (state.trackTileX[0] !== state.paddleX) return false;
     if (state.paddleTileColors[PADDLE_STACK_HEIGHT - 1] !== 0) return false;
 
@@ -616,7 +706,7 @@ class Game {
   }
 
   tilesForwardBy1() {
-    const state = this.state;
+    const state = this.boardState;
     if (state.trackTileColor[0]) {
       if (!this.tryCatching()) {
         state.lives--;
@@ -641,7 +731,7 @@ class Game {
   }
 
   tilesForwardTo(new_progress) {
-    const state = this.state;
+    const state = this.boardState;
     while (Math.floor(state.progress) < Math.floor(new_progress)) {
       this.tilesForwardBy1();
       state.progress += 1.0;
