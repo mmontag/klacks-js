@@ -5,6 +5,7 @@ import {
   FKGOAL_HORIZONTALS,
   FKGOAL_LINES,
   FKGOAL_POINTS,
+  LINE_CLEAR_FREEZE_DURATION,
   N_LANES,
   WILD_COLOR
 } from './constants.js';
@@ -249,7 +250,7 @@ export function lineCheck(state) {
     state.soundsToPlay.add('LINE');
     state.chain += nClears;
     let pointsNow = 0;
-    state.lineClearFreezeTime = 1.0;
+    state.lineClearFreezeTime = LINE_CLEAR_FREEZE_DURATION;
 
     // this won't ever get taken, but it's there because a future
     // update might include 0-lcd mode

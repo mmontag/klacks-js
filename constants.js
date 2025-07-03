@@ -24,6 +24,8 @@ export const LIP_OFFSET = 12;
 export const PADDLE_HEIGHT = 10;
 export const PADDLE_WIDTH = TILE_WIDTH;
 export const TOSS_DEPTH = 8;
+export const LINE_CLEAR_FREEZE_DURATION = 1.0; // Seconds
+export const LINE_CLEAR_FLICKER = 0x08; // On 8 ticks, off 8 ticks
 
 export const FKGOAL_MARATHON = 'Marathon';
 export const FKGOAL_SECONDS = 'Seconds';
@@ -34,4 +36,6 @@ export const FKGOAL_POINTS = 'Points';
 export const FKGOAL_HORIZONTALS = 'Horizontals';
 export const FKGOAL_N_TYPES = 7;
 
-export const SIMULATION_TIMESTEP = 1 / 120;
+export const SIMULATION_HZ = 120; // Simulation ticks per second
+export const SIMULATION_TIMESTEP = 1/SIMULATION_HZ; // Seconds
+export const KEY_REPEAT_DELAY = .25; // Seconds

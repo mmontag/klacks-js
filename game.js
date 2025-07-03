@@ -14,7 +14,7 @@ import {
   EVERY_NTH_FRAME,
   FKGOAL_MARATHON,
   FKGOAL_TILES,
-  FRETS_PER_SECOND,
+  FRETS_PER_SECOND, KEY_REPEAT_DELAY, LINE_CLEAR_FLICKER,
   LIP_OFFSET,
   N_COLORS,
   N_COLORS_DEFAULT,
@@ -22,7 +22,9 @@ import {
   N_LANES,
   PADDLE_HEIGHT,
   PADDLE_STACK_HEIGHT,
-  PADDLE_WIDTH, SIMULATION_TIMESTEP,
+  PADDLE_WIDTH,
+  SIMULATION_HZ,
+  SIMULATION_TIMESTEP,
   TILE_BASE_HEIGHT,
   TILE_BASE_WIDTH,
   TILE_STACK_OFFSET,
@@ -72,22 +74,31 @@ function lerp(a, b, t) { return a + (b - a) * t; }
 
 // --- Game State & Input ---
 class BoardState {
-  constructor() {
-    this.reset();
+  constructor(config) {
+    this.reset(config);
   }
 
-  fkRand() {
+  getConfig() {
+    return {
+      seed: this.seed,
+      lives: this.lives,
+      nColors: this.nColors,
+      goalType: this.goalType,
+      goalTarget: this.goalTarget,
+    };
+  }
+
+  pseudoRand() {
     this.seed = (this.seed * 2147001325 + 715136305) | 0;
     return (this.seed >>> 17) & 0x7FFF;
   }
 
-  initGenerateTile(nColors) {
-    this.nColors = Math.min(nColors, N_COLORS + 1);
+  initGenerateTile() {
     for (let i = 0; i < this.nColors; ++i) this.history[i] = i;
   }
 
   generateTile() {
-    const r = this.fkRand();
+    const r = this.pseudoRand();
     let nextX = (r >> 2) & 0x03;
     const nextDepth = r & 0x03;
 
@@ -104,16 +115,16 @@ class BoardState {
   }
 
   reset(config = {}) {
-    this.seed = Date.now();
-    this.density = 12;
-    this.nColors = 0;
+    this.seed = config.seed ?? Date.now();
     this.lives = config.lives ?? N_INITIAL_LIVES;
+    this.nColors = config.nColors ?? N_COLORS_DEFAULT;
     this.goalType = config.goalType ?? FKGOAL_MARATHON;
     this.goalTarget = config.goalTarget ?? 0;
+    this.density = 12;
 
     this.progress = 0;
     this.densityCounter = 255;
-    this.history = Array(N_COLORS + 1).fill(0);
+    this.history = Array(this.nColors + 1).fill(0);
     this.paddleX = Math.floor(N_LANES / 2);
     this.paddleTileColors = new Array(PADDLE_STACK_HEIGHT).fill(0);
     this.trackTileX = new Array(TRACK_DEPTH).fill(0);
@@ -127,56 +138,27 @@ class BoardState {
     this.lastLCPoints = 0;
     this.soundsToPlay = new Set();
     this.lineClearFreezeTime = 0;
-    this.ticks = 0;
-    this.initGenerateTile(N_COLORS_DEFAULT);
+    this.tick = 0;
+    this.initGenerateTile();
   }
 }
 
 class InputHandler {
-  constructor(broker) {
-    this.broker = broker;
+  constructor() {
     this.keys = new Set();
     this.lastKeys = new Set();
     this.newKeys = new Set();
     this.dasDir = null;
     this.dasCharge = 0;
+    this.dasKeys = new Set();
+  }
 
-    window.addEventListener('keydown', (e) => {
-      const action = KEY_MAP[e.code];
-      if (action) {
-        this.keys.add(action);
-        e.preventDefault();
+  add(action) {
+    this.keys.add(action);
+  }
 
-        if (this.broker) {
-          this.broker.send({
-            type: 'input',
-            payload: {
-              type: 'keydown',
-              action: action,
-              time: performance.now(),
-            },
-          });
-        }
-      }
-    });
-
-    window.addEventListener('keyup', (e) => {
-      const action = KEY_MAP[e.code];
-      if (action) {
-        this.keys.delete(action);
-
-        if (this.broker) {
-          this.broker.send({
-            type: 'input',
-            payload: {
-              type: 'keyup',
-              action: action,
-              time: performance.now(),
-            },
-          });
-        }
-      }
-    });
+  delete(action) {
+    this.keys.delete(action);
   }
 
   update() {
@@ -184,7 +166,20 @@ class InputHandler {
     for (const key of this.keys) {
       if (!this.lastKeys.has(key)) this.newKeys.add(key);
     }
-    this.lastKeys = new Set(this.keys);
+    this.lastKeys.clear();
+    this.lastKeys.add(...this.keys);
+
+    this.dasKeys = new Set(this.newKeys);
+
+    if (this.newKeys.has(LEFT)) { this.dasDir = LEFT; this.dasCharge = 0; }
+    else if (this.newKeys.has(RIGHT)) { this.dasDir = RIGHT; this.dasCharge = 0; }
+
+    if (this.keys.has(this.dasDir)) {
+      this.dasCharge++;
+      if (this.dasCharge >= SIMULATION_HZ * KEY_REPEAT_DELAY && this.dasCharge % 4 === 0) this.dasKeys.add(this.dasDir);
+    } else {
+      this.dasDir = null;
+    }
   }
 }
 
@@ -195,68 +190,180 @@ class Game {
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.xcenter = Math.floor(canvas.width / 2);
     this.menuState = { current: MENU_MAP[MAIN_MENU], previous: [], selectedIdx: 0 };
+    this.playerId = `player_${Math.random().toString(32).slice(2,6)}`;
+    this.ticks = 0;
 
     /**
      * @type {BoardState}
      */
-    this.boardState = new BoardState();
-    this.input = new InputHandler();
+    this.localBoard = new BoardState();
+    this.input = new InputHandler(this.playerId);
+    this.lastTimeMs = 0;
+    this.accumulator = 0;
+    this.gameLoop = this.gameLoop.bind(this);
+
+    this.role = null;
+    this.broker = null;
+    this.remoteBoards = new Map();
+    this.inputBuffers = new Map();
+    this.ghostInputs = new Map();
+    this.isSessionHost = false;
+    this.hoststartTimeMs = 0;  // The host's clock reading at the start of the match
 
     this.setupPalettes();
     this.createTileSprites();
+    this.attachKeyHandlers();
+  }
 
-    this.lastTime = 0;
-    this.accumulator = 0;
-    this.gameLoop = this.gameLoop.bind(this);
-    this.broker = null;
-    this.isHost = false;
+  attachKeyHandlers() {
+    window.addEventListener('keydown', (e) => {
+      const action = KEY_MAP[e.code];
+      if (action) {
+        e.preventDefault();
+        this.input.add(action);
+
+        if (this.broker) {
+          this.broker.send({
+            type: 'input',
+            playerId: this.playerId,
+            payload: {
+              type: 'keydown',
+              action: action,
+              // timeMs: performance.now(),
+              tick: this.localBoard.tick,
+            },
+          });
+        }
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      const action = KEY_MAP[e.code];
+      if (action) {
+        this.input.delete(action);
+
+        if (this.broker) {
+          this.broker.send({
+            type: 'input',
+            playerId: this.playerId,
+            payload: {
+              type: 'keyup',
+              action: action,
+              // timeMs: performance.now(),
+              tick: this.localBoard.tick,
+            },
+          });
+        }
+      }
+    });
   }
 
   start() {
     console.log("Klacks.js Initialized. Starting game loop.");
 
     const urlParams = new URLSearchParams(window.location.search);
-    const mode = urlParams.get('mode');
+    const role = urlParams.get('role');
+    this.broker = new LocalBroker('klax-game');
+    this.input.broker = this.broker;
 
-    if (mode === 'host') {
-      this.isHost = true;
-      this.broker = new LocalBroker('klax-game');
-      console.log("Running as HOST. Open a new tab with '?mode=client' to connect.");
-      // Send the initial state to any listening clients
-      this.broker.send({ type: 'init', seed: this.boardState.seed, config: { lives: this.boardState.lives } });
-    } else if (mode === 'client') {
-      this.isHost = false;
-      this.broker = new LocalBroker('klax-game');
-      console.log("Running as CLIENT. Waiting for host data...");
+    this.broker.onmessage = (data) => {
+      if (data.playerId === this.playerId) return; // Ignore our own messages
 
-      this.broker.onmessage = (data) => {
-        // The client is just a replay machine. It only reacts to messages.
-        switch (data.type) {
-          case 'init':
-            // Initialize the game state to be identical to the host's
-            console.log('Received init data from host. Syncing state.');
-            this.boardState = new BoardState(); // Create a fresh state
-            this.boardState.seed = data.seed; // IMPORTANT: Sync the seed
-            this.boardState.lives = data.config.lives;
-            break;
-          case 'input':
-            // We received an input event from the host.
-            // We would add this to our input buffer to be processed by our
-            // "ghost" simulation in fixedUpdate.
-            console.log('Received input:', data.payload);
-            break;
-        }
-      };
+      switch (data.type) {
+        case 'init':
+          // A host has started a game. Join it.
+          console.log(`Joining game hosted by ${data.playerId}`);
+          this.hoststartTimeMs = data.payload.startTimeMs;
+          if (!this.remoteBoards.has(data.playerId)) {
+            this.remoteBoards.set(data.playerId, new BoardState(data.payload));
+            this.inputBuffers.set(data.playerId, []);
+            this.ghostInputs.set(data.playerId, { keys: new Set(), lastKeys: new Set(), newKeys: new Set() });
+          }
+          this.startNewGame(data.payload);
+
+          // Announce our presence to everyone (including the host)
+          this.broker.send({ playerId: this.playerId, type: 'announce' });
+          break;
+
+        case 'announce':
+          // A new player has joined. Create a remote board for them.
+          console.log(`Player ${data.playerId} announced their presence.`);
+          if (!this.remoteBoards.has(data.playerId)) {
+            this.remoteBoards.set(data.playerId, new BoardState(this.localBoard.getConfig()));
+            this.inputBuffers.set(data.playerId, []);
+            this.ghostInputs.set(data.playerId, { keys: new Set(), lastKeys: new Set(), newKeys: new Set() });
+          }
+          break;
+
+        case 'input':
+          console.log(data);
+          // Add the input event to the correct player's buffer
+          const buffer = this.inputBuffers.get(data.playerId);
+          if (buffer) {
+            buffer.push(data.payload);
+          }
+          break;
+      }
+    };
+
+    if (role === 'host') {
+      this.isSessionHost = true;
+      console.log(`Running as SESSION HOST with ID ${this.playerId}`);
+      // The user will start the game from the menu, which calls startNewGame()
+    } else {
+      console.log(`Running as CLIENT with ID ${this.playerId}`);
     }
 
-    this.lastTime = performance.now();
-    this.gameLoop(this.lastTime);
+    requestAnimationFrame(this.gameLoop);
   }
 
-  gameLoop(currentTime) {
+  startNewGame(config = {}) {
+    console.log('Starting new game...');
+    const board = this.localBoard;
+    board.reset(config); // Reset the state with any provided config
+
+    // Clear the menu so the game starts
+    this.menuState.current = null;
+
+    if (this.isSessionHost) {
+      console.log('Host is broadcasting init message...');
+      // If we are the host, notify clients that a new game has started
+      this.broker.send({
+        type: 'init',
+        playerId: this.playerId,
+        payload: {
+          ...this.localBoard.getConfig(),
+          startTimeMs: this.lastTimeMs,
+          startTick: this.ticks,
+        }
+      });
+    }
+  }
+
+  advanceBoard(board, input, timestep) {
+    board.tick++;
+
+    this.shiftPaddle(board, input);
+    if (input.newKeys.has(DROP)) this.dropTileInBin(board, input);
+    if (input.newKeys.has(TOSS)) this.tossTileToTrack(board, input);
+    if (board.needLineCheck) lineCheck(board);
+    if (board.lineClearFreezeTime > 0) {
+      board.lineClearFreezeTime -= timestep;
+      if (board.lineClearFreezeTime <= 0) {
+        board.lineClearFreezeTime = 0;
+        lineClear(board);
+      }
+    } else {
+      let speed = FRETS_PER_SECOND;
+      if (input.keys.has(FASTER)) speed *= 4;
+      this.tilesForwardTo(board, board.progress + speed * timestep);
+    }
+  }
+
+  gameLoop(currentTimeMs) {
     // It's good practice to calculate deltaTime here
-    const deltaTime = (this.lastTime) ? (currentTime - this.lastTime) / 1000 : 0;
-    this.lastTime = currentTime;
+    const deltaTime = (this.lastTimeMs) ? (currentTimeMs - this.lastTimeMs) / 1000 : 0;
+    this.lastTimeMs = currentTimeMs;
 
     // Add the real time elapsed to our accumulator
     this.accumulator += deltaTime;
@@ -276,12 +383,11 @@ class Game {
     requestAnimationFrame(this.gameLoop);
   }
 
+  fixedUpdate(timestep) {
+    this.ticks++;
+    this.wildColor = (this.ticks >> 3) % N_COLORS_DEFAULT;
 
-
-  fixedUpdate(deltaTime) {
-    this.boardState.ticks++;
     this.input.update();
-
     if (this.menuState.current) {
       this.handleMenuInput();
       return;
@@ -292,30 +398,66 @@ class Game {
       return;
     }
 
-    this.shiftPaddle();
-    if (this.input.newKeys.has(DROP)) this.dropTileInBin();
-    if (this.input.newKeys.has(TOSS)) this.tossTileToTrack();
+    this.advanceBoard(this.localBoard, this.input, timestep);
 
-    if (this.boardState.needLineCheck) {
-      lineCheck(this.boardState);
+    for (const [playerId, remoteBoard] of this.remoteBoards.entries()) {
+      const remoteInput = this.processRemoteInputs(playerId);
+      this.advanceBoard(remoteBoard, remoteInput, timestep);
     }
 
-    if (this.boardState.lineClearFreezeTime > 0) {
-      this.boardState.lineClearFreezeTime -= deltaTime;
-      if (this.boardState.lineClearFreezeTime <= 0) {
-        this.boardState.lineClearFreezeTime = 0;
-        lineClear(this.boardState);
-      }
-    } else {
-      let speed = FRETS_PER_SECOND;
-      if (this.input.keys.has(FASTER)) speed *= 4;
-      this.tilesForwardTo(this.boardState.progress + speed * deltaTime);
-      
-      if (this.boardState.lives === 0) {
-        console.log("Game Over! Final Score:", this.boardState.score);
-        this.boardState.reset();
+    // Check for local player game over
+    if (this.localBoard.lives <= 0) {
+      console.log("Game Over! Final Score:", this.localBoard.score);
+      this.startNewGame(); // Or switch to summary mode
+    }
+  }
+
+  processRemoteInputs(playerId) {
+    const ghostInput = this.ghostInputs.get(playerId);
+    const buffer = this.inputBuffers.get(playerId);
+
+    if (!ghostInput || !buffer) {
+      return { keys: new Set(), newKeys: new Set(), lastKeys: new Set() };
+    }
+
+    // Determine the current time in our local simulation of the match.
+    const currentTimeInMatch = (this.localBoard.ticks * SIMULATION_TIMESTEP);
+
+    // --- THIS IS THE KEY LOGIC ---
+    // Determine the time we should be playing back for this opponent.
+    // It's our current time, minus the safety delay.
+    const playbackTime = currentTimeInMatch - 2.0;
+
+    while (buffer.length > 0) {
+      const event = buffer[0];
+      // Calculate the event's relative time in the match.
+      const eventTimeInMatch = (event.timeMs - this.hoststartTimeMs) / 1000; // Convert ms to seconds
+
+      if (eventTimeInMatch <= playbackTime) {
+        // This event is "due". Process it.
+        buffer.shift(); // Remove from buffer
+        if (event.type === 'keydown') {
+          ghostInput.keys.add(event.action);
+        } else if (event.type === 'keyup') {
+          ghostInput.keys.delete(event.action);
+        }
+      } else {
+        // This event is still in the "future" (within our render delay buffer).
+        // Stop processing for this frame.
+        break;
       }
     }
+
+    // Update the `newKeys` set for our ghost, just like the real InputHandler.
+    ghostInput.newKeys.clear();
+    for (const key of ghostInput.keys) {
+      if (!ghostInput.lastKeys.has(key)) {
+        ghostInput.newKeys.add(key);
+      }
+    }
+    ghostInput.lastKeys = new Set(ghostInput.keys);
+
+    return ghostInput;
   }
 
   draw() {
@@ -326,12 +468,23 @@ class Game {
       this.drawMenu();
     } else {
       this.drawStarfield();
-      this.drawTrack();
-      this.drawBin();
-      this.drawTilesOnTrack();
-      this.drawTilesInBin();
-      this.drawPaddleAndTiles();
-      this.drawHUD();
+
+      const boardsToDraw = [this.localBoard, ...this.remoteBoards.values()];
+      let xPos;
+      if (boardsToDraw.length === 1) xPos = [0];
+      if (boardsToDraw.length === 2) xPos = [-100, 100];
+      if (boardsToDraw.length === 3) xPos = [-200, 0, 200];
+      // Create a simple horizontal layout
+      boardsToDraw.forEach((board, i) => {
+        this.ctx.translate(xPos[i], 0);
+        this.drawTrack();
+        this.drawBin();
+        this.drawTilesOnTrack(board);
+        this.drawTilesInBin(board);
+        this.drawPaddleAndTiles(board);
+        this.drawHUD(board);
+        this.ctx.translate(-xPos[i], 0);
+      });
     }
   }
 
@@ -443,10 +596,10 @@ class Game {
     }
   }
 
-  drawPaddleAndTiles() {
-    const state = this.boardState, ctx = this.ctx;
+  drawPaddleAndTiles(state) {
+    const ctx = this.ctx;
     const paddleX = this.xcenter - TRACK_FRONT_WIDTH / 2 + state.paddleX * TILE_WIDTH + (TILE_WIDTH / 2) - (PADDLE_WIDTH / 2);
-    const numTilesOnPaddle = this.countTilesOnPaddle();
+    const numTilesOnPaddle = this.countTilesOnPaddle(state);
     const paddleY = TRACK_FRONT_Y + TRACK_FRONT_HEIGHT + TILE_STACK_OFFSET * numTilesOnPaddle;
 
     ctx.fillStyle = '#cccccc'; ctx.fillRect(paddleX, paddleY, PADDLE_WIDTH, PADDLE_HEIGHT);
@@ -455,15 +608,15 @@ class Game {
     let tileY = paddleY - TILE_BASE_HEIGHT;
     for (let y = numTilesOnPaddle - 1; y >= 0; y--) {
       let tileColor = state.paddleTileColors[y];
-      if (tileColor === WILD_COLOR) tileColor = (state.ticks >> 3) % N_COLORS;
+      if (tileColor === WILD_COLOR) tileColor = this.wildColor;
       const sprite = ASSETS.tileSprites[tileColor];
       if (sprite) ctx.drawImage(sprite, paddleX, tileY, TILE_WIDTH, TILE_BASE_HEIGHT);
       tileY -= TILE_STACK_OFFSET;
     }
   }
 
-  drawTilesInBin() {
-    const state = this.boardState, ctx = this.ctx;
+  drawTilesInBin(state) {
+    const ctx = this.ctx;
     const dst_w = BIN_WIDTH / N_LANES, dst_h = TILE_BASE_HEIGHT;
     const floorY = TRACK_FRONT_Y + BIN_TOTAL_HT + LIP_OFFSET;
     
@@ -472,8 +625,8 @@ class Game {
         let tile = state.binTileColor[y][x];
         if (tile) {
           let tileColor = (tile & 0x0F);
-          if (tile & ATTR_MARKED) tileColor = state.ticks & 0x04 ? tileColor : -1;
-          else if (tileColor === WILD_COLOR) tileColor = (state.ticks >> 3) & 0x07;
+          if (tile & ATTR_MARKED) tileColor = this.ticks & LINE_CLEAR_FLICKER ? tileColor : -1;
+          else if (tileColor === WILD_COLOR) tileColor = this.wildColor;
 
           const sprite = ASSETS.tileSprites[tileColor];
           if (!sprite) continue;
@@ -486,8 +639,8 @@ class Game {
     }
   }
 
-  drawTilesOnTrack() {
-    const state = this.boardState, ctx = this.ctx;
+  drawTilesOnTrack(state) {
+    const ctx = this.ctx;
     const yBase = TRACK_FRONT_Y, yTop = yBase - TRACK_HEIGHT;
     const xBotLeft = this.xcenter - TRACK_FRONT_WIDTH / 2, xTopLeft = this.xcenter - TRACK_BACK_WIDTH / 2;
     const vanishingHeight = (yBase - yTop) * TRACK_FRONT_WIDTH / (TRACK_FRONT_WIDTH - TRACK_BACK_WIDTH);
@@ -512,26 +665,26 @@ class Game {
       const tileLeftX = lerp(xBotLeft, xTopLeft, widthT) + (lane * tileWidth);
 
       let tileColor = state.trackTileColor[z];
-      if (tileColor === WILD_COLOR) tileColor = (state.ticks >> 3) % N_COLORS;
+      if (tileColor === WILD_COLOR) tileColor = this.wildColor;
       
       const sprite = ASSETS.tileSprites[tileColor];
       if (sprite) ctx.drawImage(sprite, tileLeftX, tileBottomY - tileHeight, tileWidth, tileHeight);
     }
   }
 
-  drawHUD() {
-    const state = this.boardState;
+  drawHUD(state) {
+    const xPos = 180;
     const lineHeight = 10; let y = 2;
     this.ctx.fillStyle = '#ffffff'; this.ctx.font = '10px monospace';
     this.ctx.textAlign = 'left';
-    this.ctx.fillText(`Score: ${state.score}`, 10, lineHeight * y++);
-    this.ctx.fillText(`Lives: ${state.lives}`, 10, lineHeight * y++);
-    this.ctx.fillText(`Chain: ${state.chain}`, 10, lineHeight * y++);
+    this.ctx.fillText(`Score: ${state.score}`, xPos, lineHeight * y++);
+    this.ctx.fillText(`Lives: ${state.lives}`, xPos, lineHeight * y++);
+    this.ctx.fillText(`Chain: ${state.chain}`, xPos, lineHeight * y++);
     if (state.lineClearFreezeTime) {
-      this.ctx.fillText(`${state.lastLCPoints} !`, 10, lineHeight * y++);
+      this.ctx.fillText(`${state.lastLCPoints} !`, xPos, lineHeight * y++);
     }
     if (state.goalType !== FKGOAL_MARATHON) {
-      this.ctx.fillText(`${state.goalTarget - state.goalCount} ${state.goalType} to go`, 10, lineHeight * y++);
+      this.ctx.fillText(`${state.goalTarget - state.goalCount} ${state.goalType} to go`, xPos, lineHeight * y++);
     }
   }
 
@@ -547,7 +700,7 @@ class Game {
       }
     }
     for (const star of this.drawStarfield.stars) {
-      let y = (star.y + this.boardState.ticks * star.z * 0.01) % this.ctx.canvas.height;
+      let y = (star.y + this.ticks * star.z * 0.01) % this.ctx.canvas.height;
       this.ctx.fillStyle = star.color;
       this.ctx.fillRect(star.x, y, star.size, star.size);
     }
@@ -569,7 +722,7 @@ class Game {
     this.ctx.fillRect(0, 0, canvas.width, canvas.height);
     this.ctx.lineWidth = 2;
     this.ctx.strokeStyle = '#500';
-    this.ctx.strokeRect(menuLeft + 10 * Math.sin(this.boardState.ticks / 30), menuTop + 10 * Math.cos(this.boardState.ticks / 30), menuWidth, menuHeight);
+    this.ctx.strokeRect(menuLeft + 10 * Math.sin(this.ticks / 60), menuTop + 10 * Math.cos(this.ticks / 40), menuWidth, menuHeight);
     this.ctx.strokeStyle = '#a00';
     this.ctx.strokeRect(menuLeft, menuTop, menuWidth, menuHeight);
     this.ctx.fillStyle = '#fff';
@@ -602,7 +755,7 @@ class Game {
         menuState.selectedIdx = 0;
         break;
       case ACTIONS.RESTART_GAME:
-        this.boardState.reset(payload);
+        this.startNewGame(payload);
         this.menuState.current = null;
         break;
     }
@@ -621,35 +774,41 @@ class Game {
     }
   }
 
-  // --- Game Logic Methods ---
-  shiftPaddle() {
-    const state = this.boardState, input = this.input;
+  /**
+   * @param {BoardState} state
+   * @param {InputHandler} input
+   */
+  shiftPaddle(state, input) {
     const oldPaddleX = state.paddleX;
-    let dasKeys = new Set(input.newKeys);
 
-    if (input.newKeys.has(LEFT)) { input.dasDir = LEFT; input.dasCharge = 0; } 
-    else if (input.newKeys.has(RIGHT)) { input.dasDir = RIGHT; input.dasCharge = 0; }
+    // let dasKeys = new Set(input.newKeys);
+    //
+    // if (input.newKeys.has(LEFT)) { input.dasDir = LEFT; input.dasCharge = 0; }
+    // else if (input.newKeys.has(RIGHT)) { input.dasDir = RIGHT; input.dasCharge = 0; }
+    //
+    // if (input.keys.has(input.dasDir)) {
+    //   input.dasCharge++;
+    //   if (input.dasCharge >= SIMULATION_HZ * KEY_REPEAT_DELAY && input.dasCharge % 4 === 0) dasKeys.add(input.dasDir);
+    // } else {
+    //   input.dasDir = null;
+    // }
+    //
+    // if (state.paddleX > 0 && dasKeys.has(LEFT)) state.paddleX--;
+    // if (state.paddleX < N_LANES - 1 && dasKeys.has(RIGHT)) state.paddleX++;
+    // if (state.paddleX !== oldPaddleX) state.soundsToPlay.add('SHIFT');
 
-    if (input.keys.has(input.dasDir)) {
-      input.dasCharge++;
-      if (input.dasCharge >= 15 && input.dasCharge % 2 === 0) dasKeys.add(input.dasDir);
-    } else {
-      input.dasDir = null;
-    }
-
-    if (state.paddleX > 0 && dasKeys.has(LEFT)) state.paddleX--;
-    if (state.paddleX < N_LANES - 1 && dasKeys.has(RIGHT)) state.paddleX++;
+    if (state.paddleX > 0 && input.dasKeys.has(LEFT)) state.paddleX--;
+    if (state.paddleX < N_LANES - 1 && input.dasKeys.has(RIGHT)) state.paddleX++;
     if (state.paddleX !== oldPaddleX) state.soundsToPlay.add('SHIFT');
   }
   
-  countTilesOnPaddle() {
+  countTilesOnPaddle(board) {
     let n = 0;
-    for (; n < PADDLE_STACK_HEIGHT; n++) if (this.boardState.paddleTileColors[n] === 0) break;
+    for (; n < PADDLE_STACK_HEIGHT; n++) if (board.paddleTileColors[n] === 0) break;
     return n;
   }
   
-  popTileFromPaddle() {
-    const state = this.boardState;
+  popTileFromPaddle(state) {
     const popped = state.paddleTileColors[0];
     if (!popped) return 0;
     for (let y = 0; y < PADDLE_STACK_HEIGHT - 1; y++) {
@@ -659,10 +818,9 @@ class Game {
     return popped;
   }
 
-  dropTileInBin() {
-    const state = this.boardState;
+  dropTileInBin(state) {
     if (state.binTileColor[BIN_HEIGHT - 1][state.paddleX]) return;
-    const popped = this.popTileFromPaddle();
+    const popped = this.popTileFromPaddle(state);
     if (!popped) return;
     for (let y = 0; y < BIN_HEIGHT; y++) {
       if (!state.binTileColor[y][state.paddleX]) {
@@ -674,11 +832,10 @@ class Game {
     }
   }
   
-  tossTileToTrack() {
-    const state = this.boardState;
+  tossTileToTrack(state) {
     for (let z = TOSS_DEPTH; z < TRACK_DEPTH; z++) {
       if (state.trackTileColor[z] === 0) {
-        const popped = this.popTileFromPaddle();
+        const popped = this.popTileFromPaddle(state);
         if (popped) {
           state.trackTileColor[z] = popped;
           state.trackTileX[z] = state.paddleX;
@@ -689,8 +846,7 @@ class Game {
     }
   }
 
-  tryCatching() {
-    const state = this.boardState;
+  tryCatching(state) {
     if (state.trackTileX[0] !== state.paddleX) return false;
     if (state.paddleTileColors[PADDLE_STACK_HEIGHT - 1] !== 0) return false;
 
@@ -705,10 +861,9 @@ class Game {
     return true;
   }
 
-  tilesForwardBy1() {
-    const state = this.boardState;
+  tilesForwardBy1(state) {
     if (state.trackTileColor[0]) {
-      if (!this.tryCatching()) {
+      if (!this.tryCatching(state)) {
         state.lives--;
         state.soundsToPlay.add('MISS');
       }
@@ -730,10 +885,9 @@ class Game {
     }
   }
 
-  tilesForwardTo(new_progress) {
-    const state = this.boardState;
+  tilesForwardTo(state, new_progress) {
     while (Math.floor(state.progress) < Math.floor(new_progress)) {
-      this.tilesForwardBy1();
+      this.tilesForwardBy1(state);
       state.progress += 1.0;
     }
     state.progress = new_progress;
