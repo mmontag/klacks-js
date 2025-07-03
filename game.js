@@ -82,6 +82,7 @@ class BoardState {
     return {
       seed: this.seed,
       lives: this.lives,
+      density: this.density,
       nColors: this.nColors,
       goalType: this.goalType,
       goalTarget: this.goalTarget,
@@ -99,10 +100,10 @@ class BoardState {
 
   generateTile() {
     const r = this.pseudoRand();
-    let nextX = (r >> 2) & 0x03;
+    let nextX = (r >> 2) % N_LANES;
     const nextDepth = r & 0x03;
 
-    if (nextX === this.trackTileX[TRACK_DEPTH - 1]) nextX = 4;
+    if (nextX === this.trackTileX[TRACK_DEPTH - 1]) nextX = N_LANES - 1;
 
     const nextColor = this.history[nextDepth];
     for (let i = nextDepth; i < this.nColors - 1; ++i) {
@@ -117,11 +118,12 @@ class BoardState {
   reset(config = {}) {
     this.seed = config.seed ?? Date.now();
     this.lives = config.lives ?? N_INITIAL_LIVES;
+    this.density = config.density ?? 12;
     this.nColors = config.nColors ?? N_COLORS_DEFAULT;
     this.goalType = config.goalType ?? FKGOAL_MARATHON;
     this.goalTarget = config.goalTarget ?? 0;
-    this.density = 12;
 
+    this.tick = 0;
     this.progress = 0;
     this.densityCounter = 255;
     this.history = Array(this.nColors + 1).fill(0);
@@ -138,7 +140,6 @@ class BoardState {
     this.lastLCPoints = 0;
     this.soundsToPlay = new Set();
     this.lineClearFreezeTime = 0;
-    this.tick = 0;
     this.initGenerateTile();
   }
 }
@@ -153,12 +154,13 @@ class InputHandler {
     this.dasKeys = new Set();
   }
 
-  add(action) {
-    this.keys.add(action);
-  }
-
-  delete(action) {
-    this.keys.delete(action);
+  send(event) {
+    const { type, action } = event;
+    if (type === 'keydown') {
+      this.keys.add(action);
+    } else if (type === 'keyup') {
+      this.keys.delete(action);
+    }
   }
 
   update() {
@@ -166,9 +168,7 @@ class InputHandler {
     for (const key of this.keys) {
       if (!this.lastKeys.has(key)) this.newKeys.add(key);
     }
-    this.lastKeys.clear();
-    this.lastKeys.add(...this.keys);
-
+    this.lastKeys = new Set(this.keys);
     this.dasKeys = new Set(this.newKeys);
 
     if (this.newKeys.has(LEFT)) { this.dasDir = LEFT; this.dasCharge = 0; }
@@ -206,9 +206,8 @@ class Game {
     this.broker = null;
     this.remoteBoards = new Map();
     this.inputBuffers = new Map();
-    this.ghostInputs = new Map();
+    this.remoteInputs = new Map();
     this.isSessionHost = false;
-    this.hoststartTimeMs = 0;  // The host's clock reading at the start of the match
 
     this.setupPalettes();
     this.createTileSprites();
@@ -216,46 +215,31 @@ class Game {
   }
 
   attachKeyHandlers() {
-    window.addEventListener('keydown', (e) => {
+    const keyHandler = (e) => {
       const action = KEY_MAP[e.code];
-      if (action) {
-        e.preventDefault();
-        this.input.add(action);
+      if (!action) return;
 
-        if (this.broker) {
-          this.broker.send({
-            type: 'input',
-            playerId: this.playerId,
-            payload: {
-              type: 'keydown',
-              action: action,
-              // timeMs: performance.now(),
-              tick: this.localBoard.tick,
-            },
-          });
-        }
+      e.preventDefault();
+
+      const event = {
+        type: e.type,
+        action: action,
+      };
+
+      this.input.send(event);
+
+      if (this.broker) {
+        this.broker.send({
+          type: 'input',
+          playerId: this.playerId,
+          tick: this.localBoard.tick,
+          event: event,
+        });
       }
-    });
+    };
 
-    window.addEventListener('keyup', (e) => {
-      const action = KEY_MAP[e.code];
-      if (action) {
-        this.input.delete(action);
-
-        if (this.broker) {
-          this.broker.send({
-            type: 'input',
-            playerId: this.playerId,
-            payload: {
-              type: 'keyup',
-              action: action,
-              // timeMs: performance.now(),
-              tick: this.localBoard.tick,
-            },
-          });
-        }
-      }
-    });
+    window.addEventListener('keydown', keyHandler);
+    window.addEventListener('keyup', keyHandler);
   }
 
   start() {
@@ -273,11 +257,16 @@ class Game {
         case 'init':
           // A host has started a game. Join it.
           console.log(`Joining game hosted by ${data.playerId}`);
-          this.hoststartTimeMs = data.payload.startTimeMs;
+          this.remoteBoards.delete(data.playerId);
           if (!this.remoteBoards.has(data.playerId)) {
-            this.remoteBoards.set(data.playerId, new BoardState(data.payload));
+            // Delayed start to absorb network jitter.
+            // Input events will be queued in the buffer.
+            // Remote board starts running from tick=0 immediately when it is added.
+            setTimeout(() =>
+                this.remoteBoards.set(data.playerId, new BoardState(data.payload))
+              , 200);
             this.inputBuffers.set(data.playerId, []);
-            this.ghostInputs.set(data.playerId, { keys: new Set(), lastKeys: new Set(), newKeys: new Set() });
+            this.remoteInputs.set(data.playerId, new InputHandler());
           }
           this.startNewGame(data.payload);
 
@@ -288,10 +277,13 @@ class Game {
         case 'announce':
           // A new player has joined. Create a remote board for them.
           console.log(`Player ${data.playerId} announced their presence.`);
+          this.remoteBoards.delete(data.playerId);
           if (!this.remoteBoards.has(data.playerId)) {
-            this.remoteBoards.set(data.playerId, new BoardState(this.localBoard.getConfig()));
+            setTimeout(() =>
+                this.remoteBoards.set(data.playerId, new BoardState(this.localBoard.getConfig()))
+              , 200);
             this.inputBuffers.set(data.playerId, []);
-            this.ghostInputs.set(data.playerId, { keys: new Set(), lastKeys: new Set(), newKeys: new Set() });
+            this.remoteInputs.set(data.playerId, new InputHandler());
           }
           break;
 
@@ -300,7 +292,7 @@ class Game {
           // Add the input event to the correct player's buffer
           const buffer = this.inputBuffers.get(data.playerId);
           if (buffer) {
-            buffer.push(data.payload);
+            buffer.push(data);
           }
           break;
       }
@@ -333,8 +325,6 @@ class Game {
         playerId: this.playerId,
         payload: {
           ...this.localBoard.getConfig(),
-          startTimeMs: this.lastTimeMs,
-          startTick: this.ticks,
         }
       });
     }
@@ -401,7 +391,12 @@ class Game {
     this.advanceBoard(this.localBoard, this.input, timestep);
 
     for (const [playerId, remoteBoard] of this.remoteBoards.entries()) {
-      const remoteInput = this.processRemoteInputs(playerId);
+      const buffer =      this.inputBuffers.get(playerId);
+      const remoteInput = this.remoteInputs.get(playerId);
+      const currentTick = this.remoteBoards.get(playerId).tick;
+      this.applyBufferToInput(buffer, remoteInput, currentTick);
+
+      remoteInput.update();
       this.advanceBoard(remoteBoard, remoteInput, timestep);
     }
 
@@ -412,52 +407,16 @@ class Game {
     }
   }
 
-  processRemoteInputs(playerId) {
-    const ghostInput = this.ghostInputs.get(playerId);
-    const buffer = this.inputBuffers.get(playerId);
-
-    if (!ghostInput || !buffer) {
-      return { keys: new Set(), newKeys: new Set(), lastKeys: new Set() };
-    }
-
-    // Determine the current time in our local simulation of the match.
-    const currentTimeInMatch = (this.localBoard.ticks * SIMULATION_TIMESTEP);
-
-    // --- THIS IS THE KEY LOGIC ---
-    // Determine the time we should be playing back for this opponent.
-    // It's our current time, minus the safety delay.
-    const playbackTime = currentTimeInMatch - 2.0;
-
+  applyBufferToInput(buffer, input, currentTick) {
     while (buffer.length > 0) {
-      const event = buffer[0];
-      // Calculate the event's relative time in the match.
-      const eventTimeInMatch = (event.timeMs - this.hoststartTimeMs) / 1000; // Convert ms to seconds
-
-      if (eventTimeInMatch <= playbackTime) {
-        // This event is "due". Process it.
+      const message = buffer[0];
+      if (message.tick <= currentTick) {
         buffer.shift(); // Remove from buffer
-        if (event.type === 'keydown') {
-          ghostInput.keys.add(event.action);
-        } else if (event.type === 'keyup') {
-          ghostInput.keys.delete(event.action);
-        }
+        input.send(message.event);
       } else {
-        // This event is still in the "future" (within our render delay buffer).
-        // Stop processing for this frame.
         break;
       }
     }
-
-    // Update the `newKeys` set for our ghost, just like the real InputHandler.
-    ghostInput.newKeys.clear();
-    for (const key of ghostInput.keys) {
-      if (!ghostInput.lastKeys.has(key)) {
-        ghostInput.newKeys.add(key);
-      }
-    }
-    ghostInput.lastKeys = new Set(ghostInput.keys);
-
-    return ghostInput;
   }
 
   draw() {
@@ -469,20 +428,20 @@ class Game {
     } else {
       this.drawStarfield();
 
-      const boardsToDraw = [this.localBoard, ...this.remoteBoards.values()];
-      let xPos;
+      const boardsToDraw = [[this.playerId, this.localBoard], ...this.remoteBoards.entries()];
+      let xPos = [0];
       if (boardsToDraw.length === 1) xPos = [0];
       if (boardsToDraw.length === 2) xPos = [-100, 100];
-      if (boardsToDraw.length === 3) xPos = [-200, 0, 200];
+      if (boardsToDraw.length === 3) xPos = [0, -180, 180];
       // Create a simple horizontal layout
-      boardsToDraw.forEach((board, i) => {
+      boardsToDraw.forEach(([playerId, board], i) => {
         this.ctx.translate(xPos[i], 0);
         this.drawTrack();
         this.drawBin();
         this.drawTilesOnTrack(board);
         this.drawTilesInBin(board);
         this.drawPaddleAndTiles(board);
-        this.drawHUD(board);
+        this.drawHUD(board, playerId);
         this.ctx.translate(-xPos[i], 0);
       });
     }
@@ -672,11 +631,16 @@ class Game {
     }
   }
 
-  drawHUD(state) {
+  drawHUD(state, playerId = null) {
     const xPos = 180;
-    const lineHeight = 10; let y = 2;
-    this.ctx.fillStyle = '#ffffff'; this.ctx.font = '10px monospace';
+    const lineHeight = 11; let y = 2;
+    this.ctx.font = '10px monospace';
     this.ctx.textAlign = 'left';
+    if (this.remoteBoards.size > 0) {
+      this.ctx.fillStyle = '#f0a020';
+      this.ctx.fillText(`${playerId} ${state === this.localBoard ? '(local)' : '(remote)'}`, xPos, lineHeight);
+    }
+    this.ctx.fillStyle = '#ffffff';
     this.ctx.fillText(`Score: ${state.score}`, xPos, lineHeight * y++);
     this.ctx.fillText(`Lives: ${state.lives}`, xPos, lineHeight * y++);
     this.ctx.fillText(`Chain: ${state.chain}`, xPos, lineHeight * y++);
@@ -780,22 +744,6 @@ class Game {
    */
   shiftPaddle(state, input) {
     const oldPaddleX = state.paddleX;
-
-    // let dasKeys = new Set(input.newKeys);
-    //
-    // if (input.newKeys.has(LEFT)) { input.dasDir = LEFT; input.dasCharge = 0; }
-    // else if (input.newKeys.has(RIGHT)) { input.dasDir = RIGHT; input.dasCharge = 0; }
-    //
-    // if (input.keys.has(input.dasDir)) {
-    //   input.dasCharge++;
-    //   if (input.dasCharge >= SIMULATION_HZ * KEY_REPEAT_DELAY && input.dasCharge % 4 === 0) dasKeys.add(input.dasDir);
-    // } else {
-    //   input.dasDir = null;
-    // }
-    //
-    // if (state.paddleX > 0 && dasKeys.has(LEFT)) state.paddleX--;
-    // if (state.paddleX < N_LANES - 1 && dasKeys.has(RIGHT)) state.paddleX++;
-    // if (state.paddleX !== oldPaddleX) state.soundsToPlay.add('SHIFT');
 
     if (state.paddleX > 0 && input.dasKeys.has(LEFT)) state.paddleX--;
     if (state.paddleX < N_LANES - 1 && input.dasKeys.has(RIGHT)) state.paddleX++;
