@@ -230,24 +230,26 @@ export function lineClear(state) {
 }
 
 export function lineCheck(state) {
-  let nClears = 0;
-
   state.needLineCheck = false;
   findHorz(state);
-  nClears += state.lastlc.horizontals[0]
-    + state.lastlc.horizontals[1]
-    + state.lastlc.horizontals[2];
+  const horz = state.lastlc.horizontals;
+  const nHorz = horz[0] + horz[1] + horz[2];
   findVert(state);
-  nClears += state.lastlc.verticals[0]
-    + state.lastlc.verticals[1]
-    + state.lastlc.verticals[2];
+  const vert = state.lastlc.verticals;
+  const nVert = vert[0] + vert[1] + vert[2];
   findDiag(state);
-  nClears += state.lastlc.diagonals[0]
-    + state.lastlc.diagonals[1]
-    + state.lastlc.diagonals[2];
+  const diag = state.lastlc.diagonals;
+  const nDiag = diag[0] + diag[1] + diag[2];
+
+  const nClears = nHorz + nVert + nDiag;
+  const nFoursFives = horz[1] + horz[2] + vert[1] + vert[2] + diag[1] + diag[2];
+
+  if (nFoursFives > 0) state.soundsToPlay.add('MULTI');
+  else if (nDiag > 0) state.soundsToPlay.add('DIAG');
+  else if (nVert > 0) state.soundsToPlay.add('VERT');
+  else if (nHorz > 0) state.soundsToPlay.add('HORZ');
 
   if (nClears > 0) {
-    state.soundsToPlay.add('LINE');
     state.chain += nClears;
     let pointsNow = 0;
     state.lineClearFreezeTime = LINE_CLEAR_FREEZE_DURATION;
@@ -257,27 +259,21 @@ export function lineCheck(state) {
     if (state.lineClearFreezeTime === 0) {
       lineClear(state);
     }
-    pointsNow +=  1000 * state.lastlc.horizontals[0];
-    pointsNow +=  5000 * state.lastlc.horizontals[1];
-    pointsNow += 10000 * state.lastlc.horizontals[2];
-    pointsNow +=    50 * state.lastlc.verticals[0];
-    pointsNow += 10000 * state.lastlc.verticals[1];
-    pointsNow += 15000 * state.lastlc.verticals[2];
-    pointsNow +=  5000 * state.lastlc.diagonals[0];
-    pointsNow += 10000 * state.lastlc.diagonals[1];
-    pointsNow += 20000 * state.lastlc.diagonals[2];
+    pointsNow += 1000 * horz[0];
+    pointsNow += 5000 * horz[1];
+    pointsNow += 10000 * horz[2];
+    pointsNow += 50 * vert[0];
+    pointsNow += 10000 * vert[1];
+    pointsNow += 15000 * vert[2];
+    pointsNow += 5000 * diag[0];
+    pointsNow += 10000 * diag[1];
+    pointsNow += 20000 * diag[2];
     state.lastLCPoints = pointsNow;
     addPoints(state, pointsNow * state.chain);
 
-    const linesH = state.lastlc.horizontals[0]
-      + 2 * state.lastlc.horizontals[1]
-      + 3 * state.lastlc.horizontals[2];
-    const linesV = state.lastlc.verticals[0]
-      + 2 * state.lastlc.verticals[1]
-      + 3 * state.lastlc.verticals[2];
-    const linesD = state.lastlc.diagonals[0]
-      + 2 * state.lastlc.diagonals[1]
-      + 3 * state.lastlc.diagonals[2];
+    const linesH = horz[0] + 2 * horz[1] + 3 * horz[2];
+    const linesV = vert[0] + 2 * vert[1] + 3 * vert[2];
+    const linesD = diag[0] + 2 * diag[1] + 3 * diag[2];
     if (state.goalType === FKGOAL_LINES) {
       state.goalCount += linesH;
     }

@@ -4,7 +4,7 @@
  * JavaScript port started in 2025.
  */
 
-import { ACTIONS, MENU_MAP, MAIN_MENU, PAUSE_MENU } from './ui.js';
+import { ACTIONS, MENU_MAP, MAIN_MENU, PAUSE_MENU, GAMEPLAY_SCREEN } from './ui.js';
 import { addPoints, lineCheck, lineClear } from './linecheck.js';
 import {
   ATTR_MARKED,
@@ -38,7 +38,8 @@ import {
   TRACK_HEIGHT,
   WILD_COLOR
 } from './constants.js';
-import { LocalBroker } from './broker.js';
+import { LocalBroker, NetBroker } from './broker.js';
+import sound from './audio.js';
 
 // --- Key Aliases & Constants ---
 const LEFT = 'left';
@@ -71,6 +72,7 @@ const MODE = {
 // --- Utility Functions (Stateless Helpers) ---
 function makecol(r, g, b) { return `rgb(${r}, ${g}, ${b})`; }
 function lerp(a, b, t) { return a + (b - a) * t; }
+function top(arr) { return arr[arr.length - 1]; }
 
 // --- Game State & Input ---
 class BoardState {
@@ -189,7 +191,8 @@ class Game {
     const canvas = document.getElementById(canvasId);
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.xcenter = Math.floor(canvas.width / 2);
-    this.menuState = { current: MENU_MAP[MAIN_MENU], previous: [], selectedIdx: 0 };
+    // this.menuState = { current: MENU_MAP[MAIN_MENU], previous: [], selectedIdx: 0 };
+    this.screenStack = [{ menu: MENU_MAP[MAIN_MENU], selectedIdx: 0 }];
     this.playerId = `player_${Math.random().toString(32).slice(2,6)}`;
     this.ticks = 0;
 
@@ -212,10 +215,28 @@ class Game {
     this.setupPalettes();
     this.createTileSprites();
     this.attachKeyHandlers();
+
+    window.addEventListener('beforeunload', () => {
+      if (this.broker) {
+        this.broker.send({
+          type: 'disconnect',
+          playerId: this.playerId,
+        });
+      }
+    });
+
+    window.addEventListener('blur', () => {
+      sound.volumeAll = 0.05;
+    });
+
+    window.addEventListener('focus', () => {
+      sound.volumeAll = 1.0;
+    });
   }
 
   attachKeyHandlers() {
     const keyHandler = (e) => {
+      if (e.repeat) return;
       const action = KEY_MAP[e.code];
       if (!action) return;
 
@@ -247,7 +268,7 @@ class Game {
 
     const urlParams = new URLSearchParams(window.location.search);
     const role = urlParams.get('role');
-    this.broker = new LocalBroker('klax-game');
+    this.broker = new NetBroker('klacks-message');
     this.input.broker = this.broker;
 
     this.broker.onmessage = (data) => {
@@ -288,12 +309,19 @@ class Game {
           break;
 
         case 'input':
-          console.log(data);
           // Add the input event to the correct player's buffer
           const buffer = this.inputBuffers.get(data.playerId);
           if (buffer) {
             buffer.push(data);
           }
+          break;
+
+        case 'disconnect':
+          // A player has disconnected. Remove their board and buffers.
+          console.log(`Player ${data.playerId} has disconnected.`);
+          this.remoteBoards.delete(data.playerId);
+          this.inputBuffers.delete(data.playerId);
+          this.remoteInputs.delete(data.playerId);
           break;
       }
     };
@@ -313,9 +341,6 @@ class Game {
     console.log('Starting new game...');
     const board = this.localBoard;
     board.reset(config); // Reset the state with any provided config
-
-    // Clear the menu so the game starts
-    this.menuState.current = null;
 
     if (this.isSessionHost) {
       console.log('Host is broadcasting init message...');
@@ -369,6 +394,10 @@ class Game {
 
     // The draw call is independent and can run as fast as possible
     this.draw();
+    this.localBoard.soundsToPlay.forEach(soundName => {
+      sound.play(soundName);
+    });
+    this.localBoard.soundsToPlay.clear();
 
     requestAnimationFrame(this.gameLoop);
   }
@@ -378,13 +407,15 @@ class Game {
     this.wildColor = (this.ticks >> 3) % N_COLORS_DEFAULT;
 
     this.input.update();
-    if (this.menuState.current) {
-      this.handleMenuInput();
+    const topScreen = top(this.screenStack);
+    if (topScreen === GAMEPLAY_SCREEN && this.input.newKeys.has(ESCAPE)) {
+      this.screenStack.push({ menu: MENU_MAP[PAUSE_MENU], selectedIdx: 0 });
       return;
     }
 
-    if (this.input.newKeys.has(ESCAPE)) {
-      this.menuState.current = MENU_MAP[PAUSE_MENU];
+    if (topScreen !== GAMEPLAY_SCREEN) {
+      this.handleMenuInput();
+      // TODO: Early return only if single player
       return;
     }
 
@@ -423,7 +454,7 @@ class Game {
     this.ctx.fillStyle = '#0000aa';
     this.ctx.clearRect(0, 0, this.ctx.canvas.width, this.ctx.canvas.height);
 
-    if (this.menuState.current) {
+    if (top(this.screenStack) !== GAMEPLAY_SCREEN) {
       this.drawMenu();
     } else {
       this.drawStarfield();
@@ -553,6 +584,10 @@ class Game {
       this.ctx.fillStyle = PALETTES.track[5][7 - y];
       this.ctx.fillRect(this.xcenter - y * 2 - (2 + BIN_WIDTH / 2), sliverY, (BIN_WIDTH) + y * 4 + 4, 3);
     }
+    this.ctx.fillStyle = '#111';
+    this.ctx.fillRect(this.xcenter - TRACK_FRONT_WIDTH / 2 + 10, TRACK_FRONT_Y + 32, TRACK_FRONT_WIDTH - 20, 24);
+    this.ctx.fillStyle = '#333';
+    this.ctx.fillRect(this.xcenter - TRACK_FRONT_WIDTH / 2 + 10, TRACK_FRONT_Y + 55, TRACK_FRONT_WIDTH - 20, 2);
   }
 
   drawPaddleAndTiles(state) {
@@ -578,7 +613,7 @@ class Game {
     const ctx = this.ctx;
     const dst_w = BIN_WIDTH / N_LANES, dst_h = TILE_BASE_HEIGHT;
     const floorY = TRACK_FRONT_Y + BIN_TOTAL_HT + LIP_OFFSET;
-    
+
     for (let y = 0; y < BIN_HEIGHT; y++) {
       for (let x = 0; x < N_LANES; x++) {
         let tile = state.binTileColor[y][x];
@@ -644,11 +679,14 @@ class Game {
     this.ctx.fillText(`Score: ${state.score}`, xPos, lineHeight * y++);
     this.ctx.fillText(`Lives: ${state.lives}`, xPos, lineHeight * y++);
     this.ctx.fillText(`Chain: ${state.chain}`, xPos, lineHeight * y++);
-    if (state.lineClearFreezeTime) {
-      this.ctx.fillText(`${state.lastLCPoints} !`, xPos, lineHeight * y++);
-    }
     if (state.goalType !== FKGOAL_MARATHON) {
       this.ctx.fillText(`${state.goalTarget - state.goalCount} ${state.goalType} to go`, xPos, lineHeight * y++);
+    }
+    if (state.lineClearFreezeTime) {
+      this.ctx.textAlign = 'center';
+      this.ctx.fillStyle = '#ff0000';
+      this.ctx.font = '16px monospace';
+      this.ctx.fillText(`+${state.lastLCPoints}`, this.xcenter, TRACK_FRONT_Y + 50);
     }
   }
 
@@ -671,8 +709,8 @@ class Game {
   }
   
   drawMenu() {
-    const menuState = this.menuState;
-    const menu = menuState.current;
+    const { menu, selectedIdx } = top(this.screenStack);
+
     const menuText = menu.options.map(opt => opt.label);
     const canvas = this.ctx.canvas;
 
@@ -696,7 +734,7 @@ class Game {
 
     for (let i = 0; i < menuText.length; i++) {
       this.ctx.fillText(menuText[i], menuLeft + menuMargin, menuTop + menuMargin + (i + 1) * lineHeight - 1);
-      if (i === menuState.selectedIdx) {
+      if (i === selectedIdx) {
         this.ctx.fillStyle = '#f00';
         this.ctx.beginPath();
         this.ctx.arc(menuLeft + menuMargin - 9, menuTop + menuMargin + (i + 1) * lineHeight - 5, 3.5, 0, Math.PI * 2);
@@ -707,34 +745,34 @@ class Game {
   }
 
   handleAction(action, payload) {
-    const menuState = this.menuState;
     switch (action) {
-      case ACTIONS.OPEN_MENU:
-        menuState.previous.push(menuState.current);
-        menuState.current = MENU_MAP[payload];
-        menuState.selectedIdx = 0;
+      case ACTIONS.PUSH_SCREEN:
+        this.screenStack.push({ menu: MENU_MAP[payload], selectedIdx: 0 });
         break;
-      case ACTIONS.CLOSE_MENU:
-        menuState.current = menuState.previous.pop() || null;
-        menuState.selectedIdx = 0;
+      case ACTIONS.POP_SCREEN:
+        if (this.screenStack.length > 1)
+          this.screenStack.pop();
         break;
       case ACTIONS.RESTART_GAME:
         this.startNewGame(payload);
-        this.menuState.current = null;
+        this.screenStack = [GAMEPLAY_SCREEN];
+        break;
+      case ACTIONS.QUIT_TO_MAIN_MENU:
+        this.screenStack = [{ menu: MENU_MAP[MAIN_MENU], selectedIdx: 0 }];
         break;
     }
   }
 
   handleMenuInput() {
-    const menuState = this.menuState;
-    const opts = menuState.current.options;
-    if (this.input.newKeys.has(UP)) menuState.selectedIdx = (menuState.selectedIdx - 1 + opts.length) % opts.length;
-    else if (this.input.newKeys.has(DOWN)) menuState.selectedIdx = (menuState.selectedIdx + 1) % opts.length;
+    let screen = top(this.screenStack);
+    const opts = screen.menu.options;
+    if (this.input.newKeys.has(UP)) screen.selectedIdx = (screen.selectedIdx - 1 + opts.length) % opts.length;
+    else if (this.input.newKeys.has(DOWN)) screen.selectedIdx = (screen.selectedIdx + 1) % opts.length;
     else if (this.input.newKeys.has(SELECT)) {
-      const opt = opts[menuState.selectedIdx];
+      const opt = opts[screen.selectedIdx];
       if (opt.action) this.handleAction(opt.action, opt.payload);
     } else if (this.input.newKeys.has(BACK)) {
-      this.handleAction(ACTIONS.CLOSE_MENU);
+      this.handleAction(ACTIONS.POP_SCREEN);
     }
   }
 
@@ -747,7 +785,7 @@ class Game {
 
     if (state.paddleX > 0 && input.dasKeys.has(LEFT)) state.paddleX--;
     if (state.paddleX < N_LANES - 1 && input.dasKeys.has(RIGHT)) state.paddleX++;
-    if (state.paddleX !== oldPaddleX) state.soundsToPlay.add('SHIFT');
+    // if (state.paddleX !== oldPaddleX) state.soundsToPlay.add('SHIFT');
   }
   
   countTilesOnPaddle(board) {
@@ -813,7 +851,8 @@ class Game {
     if (state.trackTileColor[0]) {
       if (!this.tryCatching(state)) {
         state.lives--;
-        state.soundsToPlay.add('MISS');
+        if (state === this.localBoard)
+          sound.play('MISS', { speed: 0.8 + Math.random() * 0.4 });
       }
     }
 
