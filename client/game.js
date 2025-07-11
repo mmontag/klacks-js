@@ -4,7 +4,16 @@
  * JavaScript port started in 2025.
  */
 
-import { ACTIONS, MENU_MAP, MAIN_MENU, PAUSE_MENU, GAMEPLAY_SCREEN } from './ui.js';
+import {
+  ACTIONS,
+  MENU_MAP,
+  MAIN_MENU,
+  PAUSE_MENU,
+  GAMEPLAY_SCREEN,
+  LOBBY_SCREEN,
+  ROOM_LIST_MENU,
+  MULTIPLAYER_PAUSE_MENU
+} from './ui.js';
 import { addPoints, lineCheck, lineClear } from './linecheck.js';
 import {
   ATTR_MARKED,
@@ -38,7 +47,7 @@ import {
   TRACK_HEIGHT,
   WILD_COLOR
 } from './constants.js';
-import { LocalBroker, NetBroker } from './broker.js';
+import { NetBroker } from './broker.js';
 import sound from './audio.js';
 
 // --- Key Aliases & Constants ---
@@ -88,6 +97,7 @@ class BoardState {
       nColors: this.nColors,
       goalType: this.goalType,
       goalTarget: this.goalTarget,
+      suspended: this.suspended,
     };
   }
 
@@ -124,6 +134,7 @@ class BoardState {
     this.nColors = config.nColors ?? N_COLORS_DEFAULT;
     this.goalType = config.goalType ?? FKGOAL_MARATHON;
     this.goalTarget = config.goalTarget ?? 0;
+    this.suspended = config.suspended ?? false;
 
     this.tick = 0;
     this.progress = 0;
@@ -191,7 +202,6 @@ class Game {
     const canvas = document.getElementById(canvasId);
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.xcenter = Math.floor(canvas.width / 2);
-    // this.menuState = { current: MENU_MAP[MAIN_MENU], previous: [], selectedIdx: 0 };
     this.screenStack = [{ menu: MENU_MAP[MAIN_MENU], selectedIdx: 0 }];
     this.playerId = `player_${Math.random().toString(32).slice(2,6)}`;
     this.ticks = 0;
@@ -205,12 +215,16 @@ class Game {
     this.accumulator = 0;
     this.gameLoop = this.gameLoop.bind(this);
 
-    this.role = null;
     this.broker = null;
-    this.remoteBoards = new Map();
-    this.inputBuffers = new Map();
-    this.remoteInputs = new Map();
     this.isSessionHost = false;
+
+    this.remotePlayers = new Map();
+    // {
+    //   name: 'Mike',
+    //   board: GameBoard(),
+    //   input: InputHandler(),
+    //   inputBuffer: [],
+    // }
 
     this.setupPalettes();
     this.createTileSprites();
@@ -249,8 +263,8 @@ class Game {
 
       this.input.send(event);
 
-      if (this.broker) {
-        this.broker.send({
+      if (this.broker && top(this.screenStack) === GAMEPLAY_SCREEN) {
+        this.broker.send('klacks-message', {
           type: 'input',
           playerId: this.playerId,
           tick: this.localBoard.tick,
@@ -263,96 +277,107 @@ class Game {
     window.addEventListener('keyup', keyHandler);
   }
 
-  start() {
-    console.log("Klacks.js Initialized. Starting game loop.");
+  exitMultiplayer() {
+    if (this.broker) {
+      this.broker.send({
+        type: 'disconnect',
+        playerId: this.playerId,
+      });
+      this.broker.close();
+      this.broker = null;
+    }
+    this.remotePlayers.clear();
+    this.isSessionHost = false;
+    console.log("Exited multiplayer mode.");
+  }
 
-    const urlParams = new URLSearchParams(window.location.search);
-    const role = urlParams.get('role');
+  startMultiplayer(host=false) {
     this.broker = new NetBroker('klacks-message');
-    this.input.broker = this.broker;
+
+    if (host) {
+      this.broker.send('create-room', {}, (response) => {
+        if (response.error) { return console.error(response.error); }
+        this.playerId = response.playerId;
+        this.isSessionHost = true; // The creator is the host
+        this.screenStack.push({ menu: MENU_MAP[LOBBY_HOST_SCREEN], selectedIdx: 0 });
+      });
+    }
 
     this.broker.onmessage = (data) => {
-      if (data.playerId === this.playerId) return; // Ignore our own messages
+      // Ignore our own messages if the server happens to echo them.
+      // NOTE: misleading because not all messages include the playerId.
+      // the init message does not.
+      if (data.playerId === this.playerId) return;
+
+      console.log('Received message from broker:', data);
 
       switch (data.type) {
-        case 'init':
-          // A host has started a game. Join it.
-          console.log(`Joining game hosted by ${data.playerId}`);
-          this.remoteBoards.delete(data.playerId);
-          if (!this.remoteBoards.has(data.playerId)) {
-            // Delayed start to absorb network jitter.
-            // Input events will be queued in the buffer.
-            // Remote board starts running from tick=0 immediately when it is added.
-            setTimeout(() =>
-                this.remoteBoards.set(data.playerId, new BoardState(data.payload))
-              , 200);
-            this.inputBuffers.set(data.playerId, []);
-            this.remoteInputs.set(data.playerId, new InputHandler());
-          }
-          this.startNewGame(data.payload);
-
-          // Announce our presence to everyone (including the host)
-          this.broker.send({ playerId: this.playerId, type: 'announce' });
+        case 'player-joined':
+          console.log(`Player ${data.playerId} joined.`);
+          this.remotePlayers.delete(data.playerId);
+          this.remotePlayers.set(data.playerId, {
+            board: null, // Will be initialized later
+            input: new InputHandler(),
+            buffer: [],
+          });
           break;
 
-        case 'announce':
-          // A new player has joined. Create a remote board for them.
-          console.log(`Player ${data.playerId} announced their presence.`);
-          this.remoteBoards.delete(data.playerId);
-          if (!this.remoteBoards.has(data.playerId)) {
-            setTimeout(() =>
-                this.remoteBoards.set(data.playerId, new BoardState(this.localBoard.getConfig()))
-              , 200);
-            this.inputBuffers.set(data.playerId, []);
-            this.remoteInputs.set(data.playerId, new InputHandler());
-          }
+        case 'player-left':
+          console.log(`Player ${data.playerId} has left.`);
+          this.remotePlayers.delete(data.playerId);
+          break;
+
+        case 'init':
+          console.log(`Starting game hosted by ${data.playerId}`);
+          // Everybody resets the board with the payload
+          const config = data.payload;
+          this.screenStack = [GAMEPLAY_SCREEN]; // Switch to gameplay screen
+          this.localBoard.reset(config);
+          this.remotePlayers.forEach(p => p.board = new BoardState(config));
+          this.remotePlayers.forEach(p => p.board.suspended = true);
+          // Delayed start to absorb network jitter
+          setTimeout(() => {
+            this.remotePlayers.forEach(p => p.board.suspended = false);
+          }, 250);
           break;
 
         case 'input':
-          // Add the input event to the correct player's buffer
-          const buffer = this.inputBuffers.get(data.playerId);
+          const buffer = this.remotePlayers.get(data.playerId).buffer;
           if (buffer) {
             buffer.push(data);
           }
           break;
 
-        case 'disconnect':
-          // A player has disconnected. Remove their board and buffers.
-          console.log(`Player ${data.playerId} has disconnected.`);
-          this.remoteBoards.delete(data.playerId);
-          this.inputBuffers.delete(data.playerId);
-          this.remoteInputs.delete(data.playerId);
+        case 'new-host':
+          console.log(`Server assigned new host: ${data.hostId}`);
+          // You can add logic here to update the UI, e.g., show a crown icon
+          // or enable the "Start Game" button for the new host.
+          break;
+
+        case 'room-list': // New handler for server pushes
+          MENU_MAP[ROOM_LIST_MENU].options = data.rooms.map(room => ({
+            label: room.name,
+            action: ACTIONS.JOIN_ROOM,
+            payload: {
+              roomId: room.id,
+            },
+          }));
+          console.log('Updated room list:', data.rooms);
           break;
       }
     };
+  }
 
-    if (role === 'host') {
-      this.isSessionHost = true;
-      console.log(`Running as SESSION HOST with ID ${this.playerId}`);
-      // The user will start the game from the menu, which calls startNewGame()
-    } else {
-      console.log(`Running as CLIENT with ID ${this.playerId}`);
-    }
-
+  start() {
+    console.log("Klacks.js Initialized. Starting game loop.");
     requestAnimationFrame(this.gameLoop);
   }
 
+  // TODO: remove this? caused problems and stopped using it
   startNewGame(config = {}) {
     console.log('Starting new game...');
     const board = this.localBoard;
     board.reset(config); // Reset the state with any provided config
-
-    if (this.isSessionHost) {
-      console.log('Host is broadcasting init message...');
-      // If we are the host, notify clients that a new game has started
-      this.broker.send({
-        type: 'init',
-        playerId: this.playerId,
-        payload: {
-          ...this.localBoard.getConfig(),
-        }
-      });
-    }
   }
 
   advanceBoard(board, input, timestep) {
@@ -409,26 +434,31 @@ class Game {
     this.input.update();
     const topScreen = top(this.screenStack);
     if (topScreen === GAMEPLAY_SCREEN && this.input.newKeys.has(ESCAPE)) {
-      this.screenStack.push({ menu: MENU_MAP[PAUSE_MENU], selectedIdx: 0 });
+      if (this.broker) {
+        this.screenStack.push({ menu: MENU_MAP[MULTIPLAYER_PAUSE_MENU], selectedIdx: 0 });
+      } else {
+        this.screenStack.push({ menu: MENU_MAP[PAUSE_MENU], selectedIdx: 0 });
+      }
       return;
     }
 
     if (topScreen !== GAMEPLAY_SCREEN) {
       this.handleMenuInput();
-      // TODO: Early return only if single player
-      return;
+      this.input.keys.clear();
+      if (topScreen !== MENU_MAP[MULTIPLAYER_PAUSE_MENU].menu) {
+        return;
+      }
     }
 
     this.advanceBoard(this.localBoard, this.input, timestep);
 
-    for (const [playerId, remoteBoard] of this.remoteBoards.entries()) {
-      const buffer =      this.inputBuffers.get(playerId);
-      const remoteInput = this.remoteInputs.get(playerId);
-      const currentTick = this.remoteBoards.get(playerId).tick;
-      this.applyBufferToInput(buffer, remoteInput, currentTick);
+    for (const { board, input, buffer } of this.remotePlayers.values()) {
+      if (!board || board.suspended) continue;
 
-      remoteInput.update();
-      this.advanceBoard(remoteBoard, remoteInput, timestep);
+      const currentTick = board.tick;
+      this.applyBufferToInput(buffer, input, currentTick);
+      input.update();
+      this.advanceBoard(board, input, timestep);
     }
 
     // Check for local player game over
@@ -459,7 +489,8 @@ class Game {
     } else {
       this.drawStarfield();
 
-      const boardsToDraw = [[this.playerId, this.localBoard], ...this.remoteBoards.entries()];
+      const remoteEntries = this.remotePlayers.entries().map(e => [ e[0], e[1].board ]);
+      const boardsToDraw = [[this.playerId, this.localBoard], ...remoteEntries];
       let xPos = [0];
       if (boardsToDraw.length === 1) xPos = [0];
       if (boardsToDraw.length === 2) xPos = [-100, 100];
@@ -671,7 +702,7 @@ class Game {
     const lineHeight = 11; let y = 2;
     this.ctx.font = '10px monospace';
     this.ctx.textAlign = 'left';
-    if (this.remoteBoards.size > 0) {
+    if (this.remotePlayers.size > 0) {
       this.ctx.fillStyle = '#f0a020';
       this.ctx.fillText(`${playerId} ${state === this.localBoard ? '(local)' : '(remote)'}`, xPos, lineHeight);
     }
@@ -707,6 +738,37 @@ class Game {
       this.ctx.fillRect(star.x, y, star.size, star.size);
     }
   }
+
+  getPlayerIds() {
+    const playerIds = [this.playerId, ...this.remotePlayers.keys()];
+    return playerIds;
+  }
+
+  drawLobby(x, y) {
+    this.ctx.save();
+    y += 16;
+    this.ctx.fillText('Waiting for players...', x, y);
+    this.ctx.font = '14px monospace';
+    this.getPlayerIds().forEach((playerId, i) => {
+      const label = playerId === this.playerId ? ' (You)' : '';
+      this.ctx.fillText(`${i+1}. ${playerId}${label}`, x, y + (i+1) * 16);
+    });
+    this.ctx.restore();
+  }
+
+  getMenuContentHeight() {
+    const { menu } = top(this.screenStack);
+    if (menu === MENU_MAP[LOBBY_SCREEN])
+      return 80;
+    return 0;
+  }
+
+  drawMenuContent(x, y) {
+    const { menu } = top(this.screenStack);
+    if (menu === MENU_MAP[LOBBY_SCREEN]) {
+      this.drawLobby(x, y);
+    }
+  }
   
   drawMenu() {
     const { menu, selectedIdx } = top(this.screenStack);
@@ -714,8 +776,10 @@ class Game {
     const menuText = menu.options.map(opt => opt.label);
     const canvas = this.ctx.canvas;
 
+    let contentHeight = this.getMenuContentHeight();
     const lineHeight = 12, menuMargin = 24;
-    const menuHeight = menuText.length * lineHeight + menuMargin * 2;
+    if (contentHeight) contentHeight += menuMargin;
+    const menuHeight = contentHeight + menuText.length * lineHeight + menuMargin * 2;
     const menuWidth = canvas.width * 0.75;
     const menuLeft = (canvas.width - menuWidth) / 2;
     const menuTop = (canvas.height - menuHeight) / 2;
@@ -732,16 +796,19 @@ class Game {
     this.ctx.fillText(menu.title, menuLeft, menuTop - 8);
     this.ctx.font = '12px monospace';
 
+    const menuTextTop = menuTop + menuMargin + contentHeight;
     for (let i = 0; i < menuText.length; i++) {
-      this.ctx.fillText(menuText[i], menuLeft + menuMargin, menuTop + menuMargin + (i + 1) * lineHeight - 1);
+      this.ctx.fillText(menuText[i], menuLeft + menuMargin, menuTextTop + (i + 1) * lineHeight - 1);
       if (i === selectedIdx) {
         this.ctx.fillStyle = '#f00';
         this.ctx.beginPath();
-        this.ctx.arc(menuLeft + menuMargin - 9, menuTop + menuMargin + (i + 1) * lineHeight - 5, 3.5, 0, Math.PI * 2);
+        this.ctx.arc(menuLeft + menuMargin - 9, menuTextTop + (i + 1) * lineHeight - 5, 3.5, 0, Math.PI * 2);
         this.ctx.fill();
         this.ctx.fillStyle = '#fff';
       }
     }
+
+    this.drawMenuContent(menuLeft + menuMargin, menuTop + menuMargin);
   }
 
   handleAction(action, payload) {
@@ -750,15 +817,73 @@ class Game {
         this.screenStack.push({ menu: MENU_MAP[payload], selectedIdx: 0 });
         break;
       case ACTIONS.POP_SCREEN:
-        if (this.screenStack.length > 1)
+        if (this.screenStack.length > 1) {
+          const popAction = top(this.screenStack)?.menu?.popAction;
+          if (popAction) {
+            this.handleAction(popAction);
+          }
           this.screenStack.pop();
+        }
         break;
-      case ACTIONS.RESTART_GAME:
+      case ACTIONS.START_GAME:
         this.startNewGame(payload);
         this.screenStack = [GAMEPLAY_SCREEN];
         break;
       case ACTIONS.QUIT_TO_MAIN_MENU:
+        if (this.broker) this.exitMultiplayer();
         this.screenStack = [{ menu: MENU_MAP[MAIN_MENU], selectedIdx: 0 }];
+        break;
+      case ACTIONS.HOST_MULTIPLAYER:
+        if (!this.broker) this.startMultiplayer(true);
+        break;
+      case ACTIONS.JOIN_MULTIPLAYER:
+        this.screenStack.push({ menu: MENU_MAP[ROOM_LIST_MENU], selectedIdx: 0 });
+        this.startMultiplayer();
+        break;
+      case ACTIONS.JOIN_ROOM:
+        if (!this.broker) this.startMultiplayer();
+        // The event name for room management is 'join-room'
+        this.broker.send('join-room', payload, (response) => {
+          if (response.error) { return console.error(response.error); }
+          this.playerId = response.playerId;
+          this.isSessionHost = (response.hostId === this.playerId); // Check if we are the host
+
+          // TODO: is this necessary?
+          response.players.forEach(p => {
+            if (p.id !== this.playerId && !this.remotePlayers.has(p.id)) {
+              this.remotePlayers.set(p.id, {
+                board: new BoardState(this.localBoard.getConfig()),
+                input: new InputHandler(),
+                buffer: [],
+              });
+            }
+          });
+          this.screenStack.push({ menu: MENU_MAP[LOBBY_SCREEN], selectedIdx: 0 });
+        });
+        break;
+      case ACTIONS.LEAVE_ROOM:
+        if (this.broker) {
+          this.broker.send('leave-room');
+          if (this.isSessionHost) {
+            // If the host leaves, we should exit multiplayer
+            this.exitMultiplayer();
+          }
+        }
+        break;
+      case ACTIONS.START_MULTIPLAYER:
+        if (this.isSessionHost) {
+          // We don't switch to gameplay screen here,
+          // that happens upon receiving the 'init' message
+          // The init will be broadcast to all, including the host.
+          const config = new BoardState().getConfig();
+          this.broker.send('klacks-message', {
+            type: 'init',
+            payload: config,
+          });
+        }
+        break;
+      case ACTIONS.EXIT_MULTIPLAYER:
+        this.exitMultiplayer();
         break;
     }
   }
@@ -770,7 +895,7 @@ class Game {
     else if (this.input.newKeys.has(DOWN)) screen.selectedIdx = (screen.selectedIdx + 1) % opts.length;
     else if (this.input.newKeys.has(SELECT)) {
       const opt = opts[screen.selectedIdx];
-      if (opt.action) this.handleAction(opt.action, opt.payload);
+      if (opt) this.handleAction(opt.action, opt.payload);
     } else if (this.input.newKeys.has(BACK)) {
       this.handleAction(ACTIONS.POP_SCREEN);
     }

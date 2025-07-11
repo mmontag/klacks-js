@@ -38,6 +38,7 @@ export class NetBroker extends Broker {
      * @type {import("socket.io-client").Socket}
      */
     this.socket = io('http://localhost:3206');
+    window.socket = this.socket; // For debugging in browser console
 
     this.socket.on('connect', () => {
       console.log('Connected to server');
@@ -51,8 +52,9 @@ export class NetBroker extends Broker {
     });
   }
 
-  send(data) {
-    this.socket.emit('klacks-message', data);
+  // It now accepts an optional 'ack' (acknowledgement) callback function.
+  send(eventName, data, ack = null) {
+    this.socket.emit(eventName, data, ack);
   }
 
   close() {
