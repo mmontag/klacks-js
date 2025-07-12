@@ -10,7 +10,8 @@ export const ACTIONS = {
   JOIN_ROOM: 'joinRoom',
   LEAVE_ROOM: 'leaveRoom',
   EXIT_MULTIPLAYER: 'exitMultiplayer',
-  START_MULTIPLAYER: 'startMultiplayer',
+  START_MULTIPLAYER_GAME: 'startMultiplayerGame',
+  EDIT_PLAYER_NAME: 'editPlayerName',
 }
 
 export const GAMEPLAY_SCREEN = 'gameplayScreen'; // A sentinel for gameplay mode
@@ -72,6 +73,10 @@ const multiplayerMenu = {
   title: 'Multiplayer',
   options: [
     {
+      label: 'Edit Player Name...',
+      action: ACTIONS.EDIT_PLAYER_NAME,
+    },
+    {
       label: 'Create Game',
       action: ACTIONS.HOST_MULTIPLAYER,
     },
@@ -106,7 +111,7 @@ const lobbyHostScreen = {
   options: [
     {
       label: 'Start Game',
-      action: ACTIONS.START_MULTIPLAYER,
+      action: ACTIONS.START_MULTIPLAYER_GAME,
     },
     {
       label: 'Exit Lobby',
