@@ -14,7 +14,6 @@ const io = new Server(server, {
 const PORT = 3206;
 
 // --- Data Structures ---
-// We'll use these to keep track of our game state on the server.
 const rooms = {}; // { roomId: { id, name, players: [ { id, name }, ... ] } }
 
 function getRoomListPayload() {
@@ -27,7 +26,7 @@ function getRoomListPayload() {
 
 // --- Socket.IO Event Handlers ---
 io.on('connection', (socket) => {
-  // 1. A new player connected. Assign them a unique ID.
+  // 1. A new player connected. Assign them a unique ID and a random name.
   const randomNames =
     ['Claymore', 'Doggerel', 'Bupkis', 'Hog', 'Tammy', 'Pliny', 'Nut', 'Cog', 'Dirt', 'P-not'];
   const playerName = randomNames[Math.floor(Math.random() * randomNames.length)];
@@ -35,15 +34,12 @@ io.on('connection', (socket) => {
   const playerId = `p${socket.id.slice(0, 4)}`;
   console.log(`A user connected: ${playerId}`);
 
-  // We can store player info directly on the socket object for convenience
+  // We store player info directly on the socket object for convenience
   socket.playerId = playerId;
   socket.playerName = playerName;
 
   // 2. Immediately send them the current room list.
-  socket.emit('klacks-message', {
-    type: 'room-list',
-    rooms: getRoomListPayload()
-  });
+  socket.emit('room-list', getRoomListPayload());
 
   socket.on('player-info', ({ playerName }) => {
     socket.playerName = playerName;
@@ -51,31 +47,29 @@ io.on('connection', (socket) => {
 
   // --- Room Management Events ---
 
-  // Listen for a client wanting to create a new room
   socket.on('create-room', (options, callback) => {
     const roomId = `room_${socket.id}`;
     rooms[roomId] = {
       id: roomId,
       name: `${socket.playerName}'s Game`,
-      players: [], // Player list is empty until they formally join
+      players: [],
       host: playerId,
     };
     console.log(`Room created: ${rooms[roomId].name} by ${playerId}`);
     // Automatically have the creator join the room
     handleJoinRoom(socket, roomId, callback);
 
-    io.emit('klacks-message', {
-      type: 'room-list',
-      rooms: getRoomListPayload()
-    });
+    // Broadcast the updated room list to all clients
+    io.emit('room-list', getRoomListPayload());
   });
 
-  // Listen for a client wanting to join an existing room
   socket.on('join-room', ({ roomId }, callback) => {
     if (!rooms[roomId]) {
       return callback({ error: 'Room not found.' });
     }
     handleJoinRoom(socket, roomId, callback);
+    // Broadcast updated room list
+    io.emit('room-list', getRoomListPayload());
   });
 
   socket.on('leave-room', () => {
@@ -83,15 +77,26 @@ io.on('connection', (socket) => {
   });
 
   // --- In-Game Communication ---
-  // Listen for game messages and broadcast them ONLY to the sender's room
-  socket.on('klacks-message', (data) => {
-    // Note: A client should always be in a room to send game messages.
+
+  // Listen for the host starting the game
+  socket.on('start-game', (data) => {
     if (socket.roomId && rooms[socket.roomId]) {
-      // Broadcast to everyone in the room except the sender
-      // socket.to(socket.roomId).emit('klacks-message', data);
-      io.to(socket.roomId).emit('klacks-message', data);
+      // Broadcast to everyone in the room (including the host)
+      io.to(socket.roomId).emit('start-game', data);
     }
   });
+
+  // Listen for player input and broadcast it to the sender's room
+  socket.on('input', (data) => {
+    if (socket.roomId && rooms[socket.roomId]) {
+      // Broadcast to everyone in the room EXCEPT the sender
+      socket.to(socket.roomId).emit('input', {
+        ...data,
+        playerId: socket.playerId, // Add player ID for clients to identify source
+      });
+    }
+  });
+
 
   // --- Disconnection Handling ---
   socket.on('disconnect', () => {
@@ -113,12 +118,13 @@ function handleJoinRoom(socket, roomId, callback) {
 
   console.log(`${socket.playerId} joined room: ${room.name}`);
 
-  socket.to(roomId).emit('klacks-message', {
-    type: 'player-joined',
+  // Notify others in the room that a new player has joined
+  socket.to(roomId).emit('player-joined', {
     playerId: socket.playerId,
     playerName: socket.playerName,
   });
 
+  // Acknowledge the join, sending back the current room state
   callback({
     roomId: room.id,
     players: room.players,
@@ -132,34 +138,35 @@ function handleLeaveRoom(socket) {
   if (!roomId || !rooms[roomId]) return;
 
   const room = rooms[roomId];
+  const initialHost = room.host;
   room.players = room.players.filter(p => p.id !== socket.playerId);
 
   console.log(`${socket.playerId} left room: ${room.name}`);
+  socket.leave(roomId);
+  socket.roomId = null;
 
   if (room.players.length === 0) {
     console.log(`Room ${room.name} is empty, deleting.`);
     delete rooms[roomId];
-
-    // TODO: move outside of this function
-    io.emit('klacks-message', {
-      type: 'room-list',
-      rooms: getRoomListPayload()
-    });
+    // Broadcast the updated room list
+    io.emit('room-list', getRoomListPayload());
   } else {
-    socket.to(roomId).emit('klacks-message', {
-      type: 'player-left',
+    // Notify remaining players who left
+    socket.to(roomId).emit('player-left', {
       playerId: socket.playerId,
       playerName: socket.playerName,
     });
 
-    if (room.host === socket.playerId) {
+    // If the host left, assign a new host
+    if (initialHost === socket.playerId) {
       room.host = room.players[0].id;
-      io.to(roomId).emit('klacks-message', {
-        type: 'new-host',
+      io.to(roomId).emit('new-host', {
         hostId: room.host
       });
       console.log(`Room ${room.name} new host is ${room.host}`);
     }
+    // Broadcast updated room list as player count changed
+    io.emit('room-list', getRoomListPayload());
   }
 }
 
