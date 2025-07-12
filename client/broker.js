@@ -1,5 +1,4 @@
-// import ESM version of socket.io-client
-import { io } from 'https://esm.sh/socket.io-client@4.8.1';
+import { io } from 'socket.io-client';
 
 class Broker {
   send(data) {}
@@ -61,32 +60,3 @@ export class NetBroker extends Broker {
     this.socket.disconnect();
   }
 }
-
-// export class PusherBroker extends Broker {
-//   constructor(channelName) {
-//     super();
-//     this.channelName = channelName;
-//     this.onmessage = null; // The Game class will set this callback
-//     this.pusher = new Pusher('c842a285e6a2473a913c', {
-//       cluster: 'us3'
-//     });
-//
-//     var channel = this.pusher.subscribe(channelName);
-//     console.log(this.pusher);
-//     channel.bind('klacks-event', function (data) {
-//       if (this.onmessage) {
-//         this.onmessage(data);
-//       }
-//       alert(JSON.stringify(data));
-//     });
-//   }
-//
-//   send(data) {
-//     this.pusher.send_event('klacks-event', data, this.channelName);
-//     // this.pusher.trigger(this.channelName, 'klacks-event', data);
-//   }
-//
-//   close() {
-//     this.pusher.unsubscribe(this.channelName);
-//   }
-// }

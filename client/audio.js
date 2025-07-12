@@ -1,4 +1,4 @@
-import { sound } from 'https://esm.sh/@pixi/sound';
+import { sound } from '@pixi/sound';
 
 // 1. Preload assets. It returns a promise.
 sound.add({
@@ -12,9 +12,12 @@ sound.add({
   HORZ: './sounds/nes-fanfare-horizontal.wav',
   VERT: './sounds/nes-fanfare-vertical.wav',
   MULTI: './sounds/nes-fanfare-multiple.wav',
+  MENU_MOVE: './sounds/menu-move.wav',
+  MENU_SELECT: './sounds/menu-select.wav',
+  MENU_BACK: './sounds/menu-back.wav',
 });
-// Or: sound.add('laser', './assets/sounds/laser-shoot.wav');
 
 sound.disableAutoPause = true;
+sound.volumeAll = 0.5;
 
 export default sound;
