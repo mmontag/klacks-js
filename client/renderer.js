@@ -26,7 +26,7 @@ import {
 } from './constants.js';
 import { countTilesOnPaddle } from './simulator.js';
 import { GAMEPLAY_SCREEN } from './ui.js';
-import { makecol, lerp, top } from './util.js';
+import { makecol, lerp, top } from './utils.js';
 
 // --- Visual Asset Setup ---
 // These are kept module-scoped as they are stateless and only initialized once.

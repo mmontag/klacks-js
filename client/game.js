@@ -23,7 +23,7 @@ import { NetBroker } from './broker.js';
 import { Renderer } from './renderer.js';
 import sound, { ORGANIC_SOUNDS } from './audio.js';
 import { InputHandler, KEY_MAP, KEYS } from './input.js';
-import { top } from './util.js';
+import { top } from './utils.js';
 
 
 const myStorage = sessionStorage;
@@ -272,6 +272,11 @@ class Game {
 
     if (this.localBoard.lives <= 0) {
       console.log("Game Over! Final Score:", this.localBoard.score);
+      // this.localBoard.suspended = true;
+      this.screenStack.push({ menu: MENU_MAP[GAME_OVER_SCREEN], selectedIdx: 0 });
+    }
+    if (this.localBoard.goalCount >= this.localBoard.goalTarget) {
+      console.log("Goal achieved! Final Score:", this.localBoard.score);
       // this.localBoard.suspended = true;
       this.screenStack.push({ menu: MENU_MAP[GAME_OVER_SCREEN], selectedIdx: 0 });
     }
