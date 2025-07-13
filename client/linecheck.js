@@ -1,10 +1,7 @@
 import {
   ATTR_MARKED,
   BIN_HEIGHT,
-  FKGOAL_DIAGONALS,
-  FKGOAL_HORIZONTALS,
-  FKGOAL_LINES,
-  FKGOAL_POINTS,
+  GOALS,
   LINE_CLEAR_FREEZE_DURATION,
   N_LANES,
   WILD_COLOR
@@ -12,7 +9,7 @@ import {
 
 export function addPoints(state, nPoints) {
   state.score += nPoints;
-  if (state.goalType === FKGOAL_POINTS) {
+  if (state.goalType === GOALS.POINTS) {
     state.goalCount += nPoints;
   }
 }
@@ -274,13 +271,13 @@ export function lineCheck(state) {
     const linesH = horz[0] + 2 * horz[1] + 3 * horz[2];
     const linesV = vert[0] + 2 * vert[1] + 3 * vert[2];
     const linesD = diag[0] + 2 * diag[1] + 3 * diag[2];
-    if (state.goalType === FKGOAL_LINES) {
+    if (state.goalType === GOALS.LINES) {
       state.goalCount += linesH;
     }
-    if (state.goalType === FKGOAL_LINES || state.goalType === FKGOAL_HORIZONTALS) {
+    if (state.goalType === GOALS.LINES || state.goalType === GOALS.HORIZONTALS) {
       state.goalCount += linesV;
     }
-    if (state.goalType === FKGOAL_LINES || state.goalType === FKGOAL_DIAGONALS) {
+    if (state.goalType === GOALS.LINES || state.goalType === GOALS.DIAGONALS) {
       state.goalCount += linesD;
     }
   } else {

@@ -6,8 +6,7 @@
 
 import { addPoints, lineCheck, lineClear } from './linecheck.js';
 import {
-  FKGOAL_MARATHON,
-  FKGOAL_TILES,
+  GOALS,
   FRETS_PER_SECOND,
   N_INITIAL_LIVES,
   N_LANES,
@@ -17,23 +16,17 @@ import {
   TRACK_DEPTH,
   BIN_HEIGHT,
 } from './constants.js';
+import { KEYS } from './input.js';
 
 // --- Game State & Input ---
 export class BoardState {
-  constructor(config) {
-    this.reset(config);
+  constructor(config = {}) {
+    this.config = config;
+    this.reset();
   }
 
   getConfig() {
-    return {
-      seed: this.seed,
-      lives: this.lives,
-      density: this.density,
-      nColors: this.nColors,
-      goalType: this.goalType,
-      goalTarget: this.goalTarget,
-      suspended: this.suspended,
-    };
+    return this.config;
   }
 
   pseudoRand() {
@@ -62,12 +55,12 @@ export class BoardState {
     this.trackTileX[TRACK_DEPTH - 1] = nextX;
   }
 
-  reset(config = {}) {
+  reset(config = this.config) {
     this.seed = config.seed ?? Date.now();
     this.lives = config.lives ?? N_INITIAL_LIVES;
     this.density = config.density ?? 12;
     this.nColors = config.nColors ?? N_COLORS_DEFAULT;
-    this.goalType = config.goalType ?? FKGOAL_MARATHON;
+    this.goalType = config.goalType ?? GOALS.MARATHON;
     this.goalTarget = config.goalTarget ?? 0;
     this.suspended = config.suspended ?? false;
 
@@ -95,8 +88,8 @@ export class BoardState {
 // --- Gameplay Mechanics (Bare Functions) ---
 
 function shiftPaddle(state, input) {
-  if (state.paddleX > 0 && input.dasKeys.has('left')) state.paddleX--;
-  if (state.paddleX < N_LANES - 1 && input.dasKeys.has('right')) state.paddleX++;
+  if (state.paddleX > 0 && input.dasKeys.has(KEYS.LEFT)) state.paddleX--;
+  if (state.paddleX < N_LANES - 1 && input.dasKeys.has(KEYS.RIGHT)) state.paddleX++;
 }
 
 export function countTilesOnPaddle(board) {
@@ -153,7 +146,7 @@ function tryCatching(state) {
   state.paddleTileColors[0] = state.trackTileColor[0];
 
   addPoints(state, 5);
-  if (state.goalType === FKGOAL_TILES) state.goalCount++;
+  if (state.goalType === GOALS.TILES) state.goalCount++;
   state.soundsToPlay.add('CATCH');
   return true;
 }
@@ -192,6 +185,7 @@ function tilesForwardTo(state, new_progress) {
 
 /**
  * The main entry point for advancing the game simulation by one step.
+ * This function mutates the board object passed to it.
  * @param {BoardState} board The board state to advance.
  * @param {InputHandler} input The input state for this tick.
  * @param {number} timestep The duration of the simulation step.
@@ -200,8 +194,8 @@ export function advanceBoard(board, input, timestep) {
   board.tick++;
 
   shiftPaddle(board, input);
-  if (input.newKeys.has('drop')) dropTileInBin(board);
-  if (input.newKeys.has('up')) tossTileToTrack(board);
+  if (input.newKeys.has(KEYS.DROP)) dropTileInBin(board);
+  if (input.newKeys.has(KEYS.TOSS)) tossTileToTrack(board);
   if (board.needLineCheck) lineCheck(board);
   if (board.lineClearFreezeTime > 0) {
     board.lineClearFreezeTime -= timestep;
@@ -211,7 +205,7 @@ export function advanceBoard(board, input, timestep) {
     }
   } else {
     let speed = FRETS_PER_SECOND;
-    if (input.keys.has('down')) speed *= 4;
+    if (input.keys.has(KEYS.FASTER)) speed *= 4;
     tilesForwardTo(board, board.progress + speed * timestep);
   }
 }

@@ -172,7 +172,7 @@ class Game {
       console.log(`Starting game...`);
       const config = data.payload;
       this.screenStack = [GAMEPLAY_SCREEN]; // Switch to gameplay screen
-      this.localBoard.reset(config);
+      this.localBoard = new BoardState(config);
       // Initialize boards for all remote players
       this.remotePlayers.forEach(p => p.board = new BoardState(config));
       this.remotePlayers.forEach(p => p.board.suspended = true);
@@ -216,8 +216,7 @@ class Game {
 
   startNewGame(config = {}) {
     console.log('Starting new game...');
-    const board = this.localBoard;
-    board.reset(config);
+    this.localBoard = new BoardState(config);
   }
 
   gameLoop(currentTimeMs) {
@@ -342,7 +341,7 @@ class Game {
         }
         break;
       case ACTIONS.START_GAME:
-        this.startNewGame(payload);
+        this.startNewGame(payload || this.localBoard.getConfig());
         this.screenStack = [GAMEPLAY_SCREEN];
         break;
       case ACTIONS.QUIT_TO_MAIN_MENU:

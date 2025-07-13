@@ -3,7 +3,7 @@ import {
   BIN_HEIGHT,
   BIN_TOTAL_HT,
   BIN_WIDTH,
-  FKGOAL_MARATHON,
+  GOALS,
   LINE_CLEAR_FLICKER,
   LIP_OFFSET,
   N_COLORS,
@@ -432,7 +432,7 @@ export class Renderer {
     writer.write(`Lives: ${state.lives}`);
     writer.write(`Chain: ${state.chain}`);
 
-    if (state.goalType !== FKGOAL_MARATHON) {
+    if (state.goalType !== GOALS.MARATHON) {
       writer.write(`${state.goalTarget - state.goalCount} ${state.goalType} to go`);
     }
 

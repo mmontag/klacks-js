@@ -1,4 +1,4 @@
-import { FKGOAL_MARATHON, FKGOAL_TILES } from './constants.js';
+import { GOALS } from './constants.js';
 
 export const ACTIONS = {
   PUSH_SCREEN: 'pushScreen',
@@ -84,8 +84,17 @@ const gameSelectMenu = {
       label: '100 Tiles',
       action: ACTIONS.START_GAME,
       payload: {
-        goalType: FKGOAL_TILES,
+        goalType: GOALS.TILES,
         goalTarget: 100,
+        lives: 5,
+      },
+    },
+    {
+      label: '1000 Points',
+      action: ACTIONS.START_GAME,
+      payload: {
+        goalType: GOALS.POINTS,
+        goalTarget: 1000,
         lives: 5,
       },
     },
@@ -93,7 +102,7 @@ const gameSelectMenu = {
       label: 'Marathon',
       action: ACTIONS.START_GAME,
       payload: {
-        goalType: FKGOAL_MARATHON,
+        goalType: GOALS.MARATHON,
         lives: 5,
       }
     }
