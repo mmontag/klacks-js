@@ -15,161 +15,20 @@ import {
   ROOM_LIST_MENU,
   MULTIPLAYER_PAUSE_MENU,
 } from './ui.js';
-import { addPoints, lineCheck, lineClear } from './linecheck.js';
+import { BoardState, advanceBoard } from './simulator.js';
 import {
-  FKGOAL_MARATHON,
-  FKGOAL_TILES,
-  FRETS_PER_SECOND,
-  KEY_REPEAT_DELAY,
-  N_INITIAL_LIVES,
-  N_LANES,
-  PADDLE_STACK_HEIGHT,
-  SIMULATION_HZ,
   SIMULATION_TIMESTEP,
-  TOSS_DEPTH,
-  N_COLORS_DEFAULT,
-  TRACK_DEPTH,
-  BIN_HEIGHT,
 } from './constants.js';
 import { NetBroker } from './broker.js';
 import { Renderer } from './renderer.js';
 import sound from './audio.js';
+import { InputHandler, KEY_MAP, KEYS } from './input.js';
 
-// --- Key Aliases & Constants ---
-const LEFT = 'left';
-const RIGHT = 'right';
-const DROP = 'drop';
-const TOSS = 'up';
-const FASTER = 'down';
-const PAUSE = 'pause';
-const UP = 'up';
-const DOWN = 'down';
-const SELECT = 'select';
-const BACK = 'escape';
-const ESCAPE = 'escape';
-
-const KEY_MAP = {
-  ArrowLeft: LEFT, ArrowRight: RIGHT, ArrowDown: FASTER, ArrowUp: TOSS,
-  Space: DROP, KeyP: PAUSE, Enter: SELECT, Escape: ESCAPE,
-};
 
 const myStorage = sessionStorage;
 
 // --- Utility Functions (Stateless Helpers) ---
 function top(arr) { return arr[arr.length - 1]; }
-
-// --- Game State & Input ---
-class BoardState {
-  constructor(config) {
-    this.reset(config);
-  }
-
-  getConfig() {
-    return {
-      seed: this.seed,
-      lives: this.lives,
-      density: this.density,
-      nColors: this.nColors,
-      goalType: this.goalType,
-      goalTarget: this.goalTarget,
-      suspended: this.suspended,
-    };
-  }
-
-  pseudoRand() {
-    this.seed = (this.seed * 2147001325 + 715136305) | 0;
-    return (this.seed >>> 17) & 0x7FFF;
-  }
-
-  initGenerateTile() {
-    for (let i = 0; i < this.nColors; ++i) this.history[i] = i;
-  }
-
-  generateTile() {
-    const r = this.pseudoRand();
-    let nextX = (r >> 2) % N_LANES;
-    const nextDepth = r & 0x03;
-
-    if (nextX === this.trackTileX[TRACK_DEPTH - 1]) nextX = N_LANES - 1;
-
-    const nextColor = this.history[nextDepth];
-    for (let i = nextDepth; i < this.nColors - 1; ++i) {
-      this.history[i] = this.history[i + 1];
-    }
-    this.history[this.nColors - 1] = nextColor;
-
-    this.trackTileColor[TRACK_DEPTH - 1] = nextColor + 1;
-    this.trackTileX[TRACK_DEPTH - 1] = nextX;
-  }
-
-  reset(config = {}) {
-    this.seed = config.seed ?? Date.now();
-    this.lives = config.lives ?? N_INITIAL_LIVES;
-    this.density = config.density ?? 12;
-    this.nColors = config.nColors ?? N_COLORS_DEFAULT;
-    this.goalType = config.goalType ?? FKGOAL_MARATHON;
-    this.goalTarget = config.goalTarget ?? 0;
-    this.suspended = config.suspended ?? false;
-
-    this.tick = 0;
-    this.progress = 0;
-    this.densityCounter = 255;
-    this.history = Array(this.nColors + 1).fill(0);
-    this.paddleX = Math.floor(N_LANES / 2);
-    this.paddleTileColors = new Array(PADDLE_STACK_HEIGHT).fill(0);
-    this.trackTileX = new Array(TRACK_DEPTH).fill(0);
-    this.trackTileColor = new Array(TRACK_DEPTH).fill(0);
-    this.binTileColor = Array(BIN_HEIGHT).fill(0).map(() => new Array(N_LANES).fill(0));
-    this.needLineCheck = false;
-    this.lastlc = { horizontals: [0, 0, 0], verticals: [0, 0, 0], diagonals: [0, 0, 0] };
-    this.goalCount = 0;
-    this.chain = 0;
-    this.score = 0;
-    this.lastLCPoints = 0;
-    this.soundsToPlay = new Set();
-    this.lineClearFreezeTime = 0;
-    this.initGenerateTile();
-  }
-}
-
-class InputHandler {
-  constructor() {
-    this.keys = new Set();
-    this.lastKeys = new Set();
-    this.newKeys = new Set();
-    this.dasDir = null;
-    this.dasCharge = 0;
-    this.dasKeys = new Set();
-  }
-
-  send(event) {
-    const { type, action } = event;
-    if (type === 'keydown') {
-      this.keys.add(action);
-    } else if (type === 'keyup') {
-      this.keys.delete(action);
-    }
-  }
-
-  update() {
-    this.newKeys.clear();
-    for (const key of this.keys) {
-      if (!this.lastKeys.has(key)) this.newKeys.add(key);
-    }
-    this.lastKeys = new Set(this.keys);
-    this.dasKeys = new Set(this.newKeys);
-
-    if (this.newKeys.has(LEFT)) { this.dasDir = LEFT; this.dasCharge = 0; }
-    else if (this.newKeys.has(RIGHT)) { this.dasDir = RIGHT; this.dasCharge = 0; }
-
-    if (this.keys.has(this.dasDir)) {
-      this.dasCharge++;
-      if (this.dasCharge >= SIMULATION_HZ * KEY_REPEAT_DELAY && this.dasCharge % 4 === 0) this.dasKeys.add(this.dasDir);
-    } else {
-      this.dasDir = null;
-    }
-  }
-}
 
 // --- The Main Game Class ---
 class Game {
@@ -361,26 +220,6 @@ class Game {
     board.reset(config);
   }
 
-  advanceBoard(board, input, timestep) {
-    board.tick++;
-
-    this.shiftPaddle(board, input);
-    if (input.newKeys.has(DROP)) this.dropTileInBin(board, input);
-    if (input.newKeys.has(TOSS)) this.tossTileToTrack(board, input);
-    if (board.needLineCheck) lineCheck(board);
-    if (board.lineClearFreezeTime > 0) {
-      board.lineClearFreezeTime -= timestep;
-      if (board.lineClearFreezeTime <= 0) {
-        board.lineClearFreezeTime = 0;
-        lineClear(board);
-      }
-    } else {
-      let speed = FRETS_PER_SECOND;
-      if (input.keys.has(FASTER)) speed *= 4;
-      this.tilesForwardTo(board, board.progress + speed * timestep);
-    }
-  }
-
   gameLoop(currentTimeMs) {
     const deltaTime = (this.lastTimeMs) ? (currentTimeMs - this.lastTimeMs) / 1000 : 0;
     this.lastTimeMs = currentTimeMs;
@@ -392,7 +231,13 @@ class Game {
     }
 
     this.draw();
-    this.localBoard.soundsToPlay.forEach(soundName => sound.play(soundName));
+    this.localBoard.soundsToPlay.forEach(soundName => {
+      if (soundName === 'MISS') {
+        sound.play('MISS', { speed: 0.8 + Math.random() * 0.4 });
+      } else {
+        sound.play(soundName);
+      }
+    });
     this.localBoard.soundsToPlay.clear();
 
     requestAnimationFrame(this.gameLoop);
@@ -403,7 +248,7 @@ class Game {
 
     this.input.update();
     const topScreen = top(this.screenStack);
-    if (topScreen === GAMEPLAY_SCREEN && this.input.newKeys.has(ESCAPE)) {
+    if (topScreen === GAMEPLAY_SCREEN && this.input.newKeys.has(KEYS.ESCAPE)) {
       sound.play('MENU_BACK');
       if (this.broker) {
         this.screenStack.push({ menu: MENU_MAP[MULTIPLAYER_PAUSE_MENU], selectedIdx: 0 });
@@ -414,21 +259,21 @@ class Game {
     }
 
     if (topScreen !== GAMEPLAY_SCREEN) {
-      this.handleMenuInput();
+      this.handleMenuInput(this.input, topScreen);
       this.input.keys.clear();
       if (topScreen.menu !== MENU_MAP[MULTIPLAYER_PAUSE_MENU]) {
         return;
       }
     }
 
-    this.advanceBoard(this.localBoard, this.input, timestep);
+    advanceBoard(this.localBoard, this.input, timestep);
 
     for (const { board, input, buffer } of this.remotePlayers.values()) {
       if (!board || board.suspended) continue;
       const currentTick = board.tick;
       this.applyBufferToInput(buffer, input, currentTick);
       input.update();
-      this.advanceBoard(board, input, timestep);
+      advanceBoard(board, input, timestep);
     }
 
     if (this.localBoard.lives <= 0) {
@@ -558,126 +403,21 @@ class Game {
     }
   }
 
-  handleMenuInput() {
-    let screen = top(this.screenStack);
+  handleMenuInput(input, screen) {
     const opts = screen.menu.options;
-    if (this.input.newKeys.has(UP) || this.input.newKeys.has(DOWN)) {
-      let delta = this.input.newKeys.has(UP) ? -1 : 1;
+    if (input.newKeys.has(KEYS.UP) || input.newKeys.has(KEYS.DOWN)) {
+      let delta = input.newKeys.has(KEYS.UP) ? -1 : 1;
       screen.selectedIdx = (screen.selectedIdx + delta + opts.length) % opts.length;
       sound.play('MENU_MOVE');
     }
-    else if (this.input.newKeys.has(SELECT)) {
+    else if (input.newKeys.has(KEYS.SELECT)) {
       const opt = opts[screen.selectedIdx];
       if (opt && opt.action) this.handleAction(opt.action, opt.payload);
       sound.play('MENU_SELECT');
-    } else if (this.input.newKeys.has(BACK)) {
+    } else if (input.newKeys.has(KEYS.BACK)) {
       this.handleAction(ACTIONS.POP_SCREEN);
       sound.play('MENU_BACK');
     }
-  }
-
-  /**
-   * @param {BoardState} state
-   * @param {InputHandler} input
-   */
-  shiftPaddle(state, input) {
-    const oldPaddleX = state.paddleX;
-
-    if (state.paddleX > 0 && input.dasKeys.has(LEFT)) state.paddleX--;
-    if (state.paddleX < N_LANES - 1 && input.dasKeys.has(RIGHT)) state.paddleX++;
-    // if (state.paddleX !== oldPaddleX) state.soundsToPlay.add('SHIFT');
-  }
-
-  countTilesOnPaddle(board) {
-    let n = 0;
-    for (; n < PADDLE_STACK_HEIGHT; n++) if (board.paddleTileColors[n] === 0) break;
-    return n;
-  }
-
-  popTileFromPaddle(state) {
-    const popped = state.paddleTileColors[0];
-    if (!popped) return 0;
-    for (let y = 0; y < PADDLE_STACK_HEIGHT - 1; y++) {
-      state.paddleTileColors[y] = state.paddleTileColors[y + 1];
-    }
-    state.paddleTileColors[PADDLE_STACK_HEIGHT - 1] = 0;
-    return popped;
-  }
-
-  dropTileInBin(state) {
-    if (state.binTileColor[BIN_HEIGHT - 1][state.paddleX]) return;
-    const popped = this.popTileFromPaddle(state);
-    if (!popped) return;
-    for (let y = 0; y < BIN_HEIGHT; y++) {
-      if (!state.binTileColor[y][state.paddleX]) {
-        state.binTileColor[y][state.paddleX] = popped;
-        state.soundsToPlay.add('DROP');
-        if (state.lineClearFreezeTime === 0) state.needLineCheck = true;
-        break;
-      }
-    }
-  }
-
-  tossTileToTrack(state) {
-    for (let z = TOSS_DEPTH; z < TRACK_DEPTH; z++) {
-      if (state.trackTileColor[z] === 0) {
-        const popped = this.popTileFromPaddle(state);
-        if (popped) {
-          state.trackTileColor[z] = popped;
-          state.trackTileX[z] = state.paddleX;
-          state.soundsToPlay.add('TOSS');
-        }
-        return;
-      }
-    }
-  }
-
-  tryCatching(state) {
-    if (state.trackTileX[0] !== state.paddleX) return false;
-    if (state.paddleTileColors[PADDLE_STACK_HEIGHT - 1] !== 0) return false;
-
-    for (let y = PADDLE_STACK_HEIGHT - 2; y >= 0; --y) {
-      state.paddleTileColors[y + 1] = state.paddleTileColors[y];
-    }
-    state.paddleTileColors[0] = state.trackTileColor[0];
-
-    addPoints(state, 5);
-    if (state.goalType === FKGOAL_TILES) state.goalCount++;
-    state.soundsToPlay.add('CATCH');
-    return true;
-  }
-
-  tilesForwardBy1(state) {
-    if (state.trackTileColor[0]) {
-      if (!this.tryCatching(state)) {
-        state.lives--;
-        if (state === this.localBoard)
-          sound.play('MISS', { speed: 0.8 + Math.random() * 0.4 });
-      }
-    }
-
-    for (let z = 0; z < TRACK_DEPTH - 1; ++z) {
-      state.trackTileX[z] = state.trackTileX[z + 1];
-      state.trackTileColor[z] = state.trackTileColor[z + 1];
-    }
-
-    const countup = state.density + state.densityCounter;
-    if (countup >= 256) {
-      state.densityCounter = countup - 256;
-      if (state.density < 80) state.density++;
-      state.generateTile();
-    } else {
-      state.densityCounter = countup;
-      state.trackTileColor[TRACK_DEPTH - 1] = 0;
-    }
-  }
-
-  tilesForwardTo(state, new_progress) {
-    while (Math.floor(state.progress) < Math.floor(new_progress)) {
-      this.tilesForwardBy1(state);
-      state.progress += 1.0;
-    }
-    state.progress = new_progress;
   }
 }
 

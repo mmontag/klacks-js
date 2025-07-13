@@ -1,0 +1,217 @@
+/**
+ * simulator.js - Core Gameplay Mechanics for Klacks.js
+ * Contains the game state representation (BoardState) and the functions
+ * that govern the game's simulation logic.
+ */
+
+import { addPoints, lineCheck, lineClear } from './linecheck.js';
+import {
+  FKGOAL_MARATHON,
+  FKGOAL_TILES,
+  FRETS_PER_SECOND,
+  N_INITIAL_LIVES,
+  N_LANES,
+  PADDLE_STACK_HEIGHT,
+  TOSS_DEPTH,
+  N_COLORS_DEFAULT,
+  TRACK_DEPTH,
+  BIN_HEIGHT,
+} from './constants.js';
+
+// --- Game State & Input ---
+export class BoardState {
+  constructor(config) {
+    this.reset(config);
+  }
+
+  getConfig() {
+    return {
+      seed: this.seed,
+      lives: this.lives,
+      density: this.density,
+      nColors: this.nColors,
+      goalType: this.goalType,
+      goalTarget: this.goalTarget,
+      suspended: this.suspended,
+    };
+  }
+
+  pseudoRand() {
+    this.seed = (this.seed * 2147001325 + 715136305) | 0;
+    return (this.seed >>> 17) & 0x7FFF;
+  }
+
+  initGenerateTile() {
+    for (let i = 0; i < this.nColors; ++i) this.history[i] = i;
+  }
+
+  generateTile() {
+    const r = this.pseudoRand();
+    let nextX = (r >> 2) % N_LANES;
+    const nextDepth = r & 0x03;
+
+    if (nextX === this.trackTileX[TRACK_DEPTH - 1]) nextX = N_LANES - 1;
+
+    const nextColor = this.history[nextDepth];
+    for (let i = nextDepth; i < this.nColors - 1; ++i) {
+      this.history[i] = this.history[i + 1];
+    }
+    this.history[this.nColors - 1] = nextColor;
+
+    this.trackTileColor[TRACK_DEPTH - 1] = nextColor + 1;
+    this.trackTileX[TRACK_DEPTH - 1] = nextX;
+  }
+
+  reset(config = {}) {
+    this.seed = config.seed ?? Date.now();
+    this.lives = config.lives ?? N_INITIAL_LIVES;
+    this.density = config.density ?? 12;
+    this.nColors = config.nColors ?? N_COLORS_DEFAULT;
+    this.goalType = config.goalType ?? FKGOAL_MARATHON;
+    this.goalTarget = config.goalTarget ?? 0;
+    this.suspended = config.suspended ?? false;
+
+    this.tick = 0;
+    this.progress = 0;
+    this.densityCounter = 255;
+    this.history = Array(this.nColors + 1).fill(0);
+    this.paddleX = Math.floor(N_LANES / 2);
+    this.paddleTileColors = new Array(PADDLE_STACK_HEIGHT).fill(0);
+    this.trackTileX = new Array(TRACK_DEPTH).fill(0);
+    this.trackTileColor = new Array(TRACK_DEPTH).fill(0);
+    this.binTileColor = Array(BIN_HEIGHT).fill(0).map(() => new Array(N_LANES).fill(0));
+    this.needLineCheck = false;
+    this.lastlc = { horizontals: [0, 0, 0], verticals: [0, 0, 0], diagonals: [0, 0, 0] };
+    this.goalCount = 0;
+    this.chain = 0;
+    this.score = 0;
+    this.lastLCPoints = 0;
+    this.soundsToPlay = new Set();
+    this.lineClearFreezeTime = 0;
+    this.initGenerateTile();
+  }
+}
+
+// --- Gameplay Mechanics (Bare Functions) ---
+
+function shiftPaddle(state, input) {
+  if (state.paddleX > 0 && input.dasKeys.has('left')) state.paddleX--;
+  if (state.paddleX < N_LANES - 1 && input.dasKeys.has('right')) state.paddleX++;
+}
+
+export function countTilesOnPaddle(board) {
+  let n = 0;
+  for (; n < PADDLE_STACK_HEIGHT; n++) if (board.paddleTileColors[n] === 0) break;
+  return n;
+}
+
+function popTileFromPaddle(state) {
+  const popped = state.paddleTileColors[0];
+  if (!popped) return 0;
+  for (let y = 0; y < PADDLE_STACK_HEIGHT - 1; y++) {
+    state.paddleTileColors[y] = state.paddleTileColors[y + 1];
+  }
+  state.paddleTileColors[PADDLE_STACK_HEIGHT - 1] = 0;
+  return popped;
+}
+
+function dropTileInBin(state) {
+  if (state.binTileColor[BIN_HEIGHT - 1][state.paddleX]) return;
+  const popped = popTileFromPaddle(state);
+  if (!popped) return;
+  for (let y = 0; y < BIN_HEIGHT; y++) {
+    if (!state.binTileColor[y][state.paddleX]) {
+      state.binTileColor[y][state.paddleX] = popped;
+      state.soundsToPlay.add('DROP');
+      if (state.lineClearFreezeTime === 0) state.needLineCheck = true;
+      break;
+    }
+  }
+}
+
+function tossTileToTrack(state) {
+  for (let z = TOSS_DEPTH; z < TRACK_DEPTH; z++) {
+    if (state.trackTileColor[z] === 0) {
+      const popped = popTileFromPaddle(state);
+      if (popped) {
+        state.trackTileColor[z] = popped;
+        state.trackTileX[z] = state.paddleX;
+        state.soundsToPlay.add('TOSS');
+      }
+      return;
+    }
+  }
+}
+
+function tryCatching(state) {
+  if (state.trackTileX[0] !== state.paddleX) return false;
+  if (state.paddleTileColors[PADDLE_STACK_HEIGHT - 1] !== 0) return false;
+
+  for (let y = PADDLE_STACK_HEIGHT - 2; y >= 0; --y) {
+    state.paddleTileColors[y + 1] = state.paddleTileColors[y];
+  }
+  state.paddleTileColors[0] = state.trackTileColor[0];
+
+  addPoints(state, 5);
+  if (state.goalType === FKGOAL_TILES) state.goalCount++;
+  state.soundsToPlay.add('CATCH');
+  return true;
+}
+
+function tilesForwardBy1(state) {
+  if (state.trackTileColor[0]) {
+    if (!tryCatching(state)) {
+      state.lives--;
+      state.soundsToPlay.add('MISS');
+    }
+  }
+
+  for (let z = 0; z < TRACK_DEPTH - 1; ++z) {
+    state.trackTileX[z] = state.trackTileX[z + 1];
+    state.trackTileColor[z] = state.trackTileColor[z + 1];
+  }
+
+  const countup = state.density + state.densityCounter;
+  if (countup >= 256) {
+    state.densityCounter = countup - 256;
+    if (state.density < 80) state.density++;
+    state.generateTile();
+  } else {
+    state.densityCounter = countup;
+    state.trackTileColor[TRACK_DEPTH - 1] = 0;
+  }
+}
+
+function tilesForwardTo(state, new_progress) {
+  while (Math.floor(state.progress) < Math.floor(new_progress)) {
+    tilesForwardBy1(state);
+    state.progress += 1.0;
+  }
+  state.progress = new_progress;
+}
+
+/**
+ * The main entry point for advancing the game simulation by one step.
+ * @param {BoardState} board The board state to advance.
+ * @param {InputHandler} input The input state for this tick.
+ * @param {number} timestep The duration of the simulation step.
+ */
+export function advanceBoard(board, input, timestep) {
+  board.tick++;
+
+  shiftPaddle(board, input);
+  if (input.newKeys.has('drop')) dropTileInBin(board);
+  if (input.newKeys.has('up')) tossTileToTrack(board);
+  if (board.needLineCheck) lineCheck(board);
+  if (board.lineClearFreezeTime > 0) {
+    board.lineClearFreezeTime -= timestep;
+    if (board.lineClearFreezeTime <= 0) {
+      board.lineClearFreezeTime = 0;
+      lineClear(board);
+    }
+  } else {
+    let speed = FRETS_PER_SECOND;
+    if (input.keys.has('down')) speed *= 4;
+    tilesForwardTo(board, board.progress + speed * timestep);
+  }
+}

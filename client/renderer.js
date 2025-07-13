@@ -24,6 +24,7 @@ import {
   TRACK_HEIGHT,
   WILD_COLOR,
 } from './constants.js';
+import { countTilesOnPaddle } from './simulator.js';
 
 // --- Visual Asset Setup ---
 // These are kept module-scoped as they are stateless and only initialized once.
@@ -341,7 +342,7 @@ export class Renderer {
   drawPaddleAndTiles(state, wildColor) {
     const ctx = this.ctx;
     const paddleX = this.xcenter - TRACK_FRONT_WIDTH / 2 + state.paddleX * TILE_WIDTH + (TILE_WIDTH / 2) - (PADDLE_WIDTH / 2);
-    const numTilesOnPaddle = this.countTilesOnPaddle(state);
+    const numTilesOnPaddle = countTilesOnPaddle(state);
     const paddleY = TRACK_FRONT_Y + TRACK_FRONT_HEIGHT + TILE_STACK_OFFSET * numTilesOnPaddle;
 
     ctx.fillStyle = '#cccccc'; ctx.fillRect(paddleX, paddleY, PADDLE_WIDTH, PADDLE_HEIGHT);
@@ -458,11 +459,5 @@ export class Renderer {
       this.ctx.fillStyle = star.color;
       this.ctx.fillRect(star.x, y, star.size, star.size);
     }
-  }
-
-  countTilesOnPaddle(board) {
-    let n = 0;
-    for (; n < PADDLE_STACK_HEIGHT; n++) if (board.paddleTileColors[n] === 0) break;
-    return n;
   }
 }
