@@ -24,6 +24,7 @@ export const ROOM_LIST_MENU = 'roomListMenu';
 export const LOBBY_SCREEN = 'lobbyScreen';
 export const LOBBY_HOST_SCREEN = 'lobbyHostScreen';
 export const MULTIPLAYER_PAUSE_MENU = 'multiplayerPauseMenu';
+export const GAME_OVER_SCREEN = 'gameOverScreen';
 
 /**
  * A custom render function for the multiplayer lobby screen.
@@ -215,6 +216,23 @@ const multiplayerPauseMenu = {
   ],
 };
 
+const gameOverScreen = {
+  title: 'Game Over',
+  content: {
+    text: 'You have lost the game.',
+  },
+  options: [
+    {
+      label: 'Retry',
+      action: ACTIONS.START_GAME,
+    },
+    {
+      label: 'Quit to Main Menu',
+      action: ACTIONS.QUIT_TO_MAIN_MENU,
+    }
+  ]
+}
+
 export const MENU_MAP = {
   [MAIN_MENU]: mainMenu,
   [PAUSE_MENU]: pauseMenu,
@@ -225,4 +243,5 @@ export const MENU_MAP = {
   [LOBBY_SCREEN]: lobbyScreen,
   [LOBBY_HOST_SCREEN]: lobbyHostScreen,
   [ROOM_LIST_MENU]: roomListMenu,
+  [GAME_OVER_SCREEN]: gameOverScreen,
 };
