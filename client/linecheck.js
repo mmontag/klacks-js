@@ -268,6 +268,9 @@ export function lineCheck(state) {
     state.lastLCPoints = pointsNow;
     addPoints(state, pointsNow * state.chain);
 
+    if (pointsNow >= 25000 || state.chain >= 3) state.soundsToPlay.add('OOH');
+    else if (pointsNow >= 15000 || state.chain >= 2) state.soundsToPlay.add('YEAH');
+
     const linesH = horz[0] + 2 * horz[1] + 3 * horz[2];
     const linesV = vert[0] + 2 * vert[1] + 3 * vert[2];
     const linesD = diag[0] + 2 * diag[1] + 3 * diag[2];
