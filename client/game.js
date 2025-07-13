@@ -13,7 +13,7 @@ import {
   LOBBY_HOST_SCREEN,
   LOBBY_SCREEN,
   ROOM_LIST_MENU,
-  MULTIPLAYER_PAUSE_MENU,
+  MULTIPLAYER_PAUSE_MENU, GAME_OVER_SCREEN,
 } from './ui.js';
 import { BoardState, advanceBoard } from './simulator.js';
 import {
@@ -23,12 +23,10 @@ import { NetBroker } from './broker.js';
 import { Renderer } from './renderer.js';
 import sound, { ORGANIC_SOUNDS } from './audio.js';
 import { InputHandler, KEY_MAP, KEYS } from './input.js';
+import { top } from './util.js';
 
 
 const myStorage = sessionStorage;
-
-// --- Utility Functions (Stateless Helpers) ---
-function top(arr) { return arr[arr.length - 1]; }
 
 // --- The Main Game Class ---
 class Game {
@@ -274,7 +272,8 @@ class Game {
 
     if (this.localBoard.lives <= 0) {
       console.log("Game Over! Final Score:", this.localBoard.score);
-      this.startNewGame();
+      // this.localBoard.suspended = true;
+      this.screenStack.push({ menu: MENU_MAP[GAME_OVER_SCREEN], selectedIdx: 0 });
     }
   }
 
@@ -295,21 +294,10 @@ class Game {
    * This is now the single point of contact between the game logic and the rendering engine.
    */
   draw() {
-    const topScreen = top(this.screenStack);
-    let context;
-    if (topScreen === GAMEPLAY_SCREEN) {
-      context = 'InGame';
-    } else if (topScreen.menu === MENU_MAP[PAUSE_MENU] || topScreen.menu === MENU_MAP[MULTIPLAYER_PAUSE_MENU]) {
-      context = 'Paused';
-    } else {
-      context = 'MainMenu';
-    }
-
     // Assemble the snapshot of all state the renderer needs.
     const snapshot = {
-      context: context,
+      screenStack: this.screenStack,
       boardStates: [{ name: this.playerName, board: this.localBoard }, ...this.remotePlayers.values()],
-      currentMenu: topScreen === GAMEPLAY_SCREEN ? null : topScreen,
       ticks: this.ticks,
       playerName: this.playerName,
       isHost: this.isSessionHost,

@@ -25,6 +25,8 @@ import {
   WILD_COLOR,
 } from './constants.js';
 import { countTilesOnPaddle } from './simulator.js';
+import { GAMEPLAY_SCREEN } from './ui.js';
+import { makecol, lerp, top } from './util.js';
 
 // --- Visual Asset Setup ---
 // These are kept module-scoped as they are stateless and only initialized once.
@@ -32,8 +34,7 @@ const PALETTES = { track: [], tile: [] };
 const ASSETS = { tileSprites: [] };
 
 // --- Utility Functions (Stateless Helpers) ---
-function makecol(r, g, b) { return `rgb(${r}, ${g}, ${b})`; }
-function lerp(a, b, t) { return a + (b - a) * t; }
+
 
 /**
  * A helper class to simplify drawing consecutive lines of text.
@@ -91,16 +92,15 @@ export class Renderer {
    * Renders the entire game screen based on the provided state snapshot.
    * This is the only public method and acts as the main entry point for this class.
    * @param {object} snapshot - A snapshot of the current game state.
-   * @param {'MainMenu'|'InGame'|'Paused'} snapshot.context - The high-level game context.
+   * @param {Array<object>} snapshot.screenStack - Stack of active screens.
    * @param {Array<object>} snapshot.boardStates - Array of all player boards to draw.
-   * @param {object} snapshot.currentMenu - The active menu object from ui.js, if any.
    * @param {number} snapshot.ticks - The current master tick count for animations.
    * @param {string} snapshot.playerName - The name of the local player.
    * @param {boolean} snapshot.isHost - Whether the local player is the session host.
    * @param {Array<object>} snapshot.players - List of all players in the session.
    */
   render(snapshot) {
-    const { context, boardStates, currentMenu, ticks, playerName, isHost, players } = snapshot;
+    const { screenStack, boardStates, ticks, playerName, isHost, players } = snapshot;
 
     // Clear the canvas at the start of every frame.
     this.ctx.clearRect(0, 0, this.ctx.canvas.width, this.ctx.canvas.height);
@@ -109,19 +109,19 @@ export class Renderer {
     const wildColor = (ticks >> 3) % N_COLORS_DEFAULT;
 
     // Step 1: Draw the Background Layer based on game context.
-    if (context === 'InGame' || context === 'Paused') {
-      this.drawStarfield(ticks);
+    this.drawStarfield(ticks);
+    if (screenStack.includes(GAMEPLAY_SCREEN)) {
       this.drawGameWorld(boardStates, playerName, wildColor);
     } else {
-      // For now, a simple black background outside of the game.
-      // A background image (e.g., tribal.png) could be drawn here instead.
+      // Menu background
       this.ctx.fillStyle = '#000';
       this.ctx.fillRect(0, 0, this.ctx.canvas.width, this.ctx.canvas.height);
     }
 
     // Step 2: Draw the UI Layer (Menus) on top.
-    if (currentMenu) {
-      this.drawMenuBox(currentMenu, ticks, isHost, players);
+    const topScreen = top(screenStack);
+    if (topScreen !== GAMEPLAY_SCREEN) {
+      this.drawMenuBox(topScreen, ticks, isHost, players);
     }
   }
 
