@@ -1,7 +1,7 @@
 /**
  * Klacks.js - A Klax Clone
  * Ported from the 2009 C/Allegro game "FK" by Damian Yerrick.
- * JavaScript port started in 2025.
+ * JavaScript port by Matt Montag, 2025.
  */
 
 import {
@@ -17,38 +17,22 @@ import {
 } from './ui.js';
 import { addPoints, lineCheck, lineClear } from './linecheck.js';
 import {
-  ATTR_MARKED,
-  BIN_HEIGHT,
-  BIN_TOTAL_HT,
-  BIN_WIDTH,
-  EVERY_NTH_FRAME,
   FKGOAL_MARATHON,
   FKGOAL_TILES,
-  FRETS_PER_SECOND, KEY_REPEAT_DELAY, LINE_CLEAR_FLICKER,
-  LIP_OFFSET,
-  N_COLORS,
-  N_COLORS_DEFAULT,
+  FRETS_PER_SECOND,
+  KEY_REPEAT_DELAY,
   N_INITIAL_LIVES,
   N_LANES,
-  PADDLE_HEIGHT,
   PADDLE_STACK_HEIGHT,
-  PADDLE_WIDTH,
   SIMULATION_HZ,
   SIMULATION_TIMESTEP,
-  TILE_BASE_HEIGHT,
-  TILE_BASE_WIDTH,
-  TILE_STACK_OFFSET,
-  TILE_WIDTH,
   TOSS_DEPTH,
-  TRACK_BACK_WIDTH,
+  N_COLORS_DEFAULT,
   TRACK_DEPTH,
-  TRACK_FRONT_HEIGHT,
-  TRACK_FRONT_WIDTH,
-  TRACK_FRONT_Y,
-  TRACK_HEIGHT,
-  WILD_COLOR
+  BIN_HEIGHT,
 } from './constants.js';
 import { NetBroker } from './broker.js';
+import { Renderer } from './renderer.js';
 import sound from './audio.js';
 
 // --- Key Aliases & Constants ---
@@ -69,21 +53,9 @@ const KEY_MAP = {
   Space: DROP, KeyP: PAUSE, Enter: SELECT, Escape: ESCAPE,
 };
 
-const PALETTES = { track: [], tile: [] };
-const ASSETS = { tileSprites: [] };
-
-const MODE = {
-  PLAYING: 'playing',
-  MENU: 'menu',
-  SUMMARY: 'summary',
-  HIGH_SCORES: 'high_scores',
-};
-
 const myStorage = sessionStorage;
 
 // --- Utility Functions (Stateless Helpers) ---
-function makecol(r, g, b) { return `rgb(${r}, ${g}, ${b})`; }
-function lerp(a, b, t) { return a + (b - a) * t; }
 function top(arr) { return arr[arr.length - 1]; }
 
 // --- Game State & Input ---
@@ -204,7 +176,6 @@ class Game {
   constructor(canvasId) {
     const canvas = document.getElementById(canvasId);
     this.ctx = canvas.getContext('2d', { alpha: false });
-    this.xcenter = Math.floor(canvas.width / 2);
     this.screenStack = [{ menu: MENU_MAP[MAIN_MENU], selectedIdx: 0 }];
     this.playerId = null;
     this.ticks = 0;
@@ -224,13 +195,12 @@ class Game {
 
     this.remotePlayers = new Map();
 
-    this.setupPalettes();
-    this.createTileSprites();
+    this.renderer = new Renderer(this.ctx);
+
     this.attachKeyHandlers();
 
     window.addEventListener('beforeunload', () => {
-      // The broker.close() will trigger the 'disconnect' event on the server
-      if (this.broker) this.broker.close();
+      if (this.broker) this.broker.close(); // will trigger 'disconnect' event on the server
     });
 
     window.addEventListener('blur', () => {
@@ -326,6 +296,7 @@ class Game {
       console.log(`Player ${data.playerName} (${data.playerId}) joined.`);
       if (data.playerId === this.playerId) return; // Should not happen, but safeguard
       this.remotePlayers.set(data.playerId, {
+        id: data.playerId,
         name: data.playerName,
         board: null,
         input: new InputHandler(),
@@ -371,7 +342,7 @@ class Game {
 
     socket.on('room-list', (rooms) => {
       MENU_MAP[ROOM_LIST_MENU].options = rooms.map(room => ({
-        label: `${room.name} (${room.playerCount} players)`,
+        label: `${room.name} ${'🧍‍♂️'.repeat(room.playerCount)}`,
         action: ACTIONS.JOIN_ROOM,
         payload: { roomId: room.id },
       }));
@@ -429,7 +400,6 @@ class Game {
 
   fixedUpdate(timestep) {
     this.ticks++;
-    this.wildColor = (this.ticks >> 3) % N_COLORS_DEFAULT;
 
     this.input.update();
     const topScreen = top(this.screenStack);
@@ -479,340 +449,37 @@ class Game {
     }
   }
 
+  /**
+   * Assembles a "snapshot" of the current game state and passes it to the Renderer.
+   * This is now the single point of contact between the game logic and the rendering engine.
+   */
   draw() {
-    this.ctx.fillStyle = '#0000aa';
-    this.ctx.clearRect(0, 0, this.ctx.canvas.width, this.ctx.canvas.height);
-
-    if (top(this.screenStack) !== GAMEPLAY_SCREEN) {
-      this.drawMenu();
+    const topScreen = top(this.screenStack);
+    let context;
+    if (topScreen === GAMEPLAY_SCREEN) {
+      context = 'InGame';
+    } else if (topScreen.menu === MENU_MAP[PAUSE_MENU] || topScreen.menu === MENU_MAP[MULTIPLAYER_PAUSE_MENU]) {
+      context = 'Paused';
     } else {
-      this.drawStarfield();
-
-      const remotePlayers = this.remotePlayers.values();
-      const boardsToDraw = [{ name: this.playerName, board: this.localBoard}, ...remotePlayers];
-      let xPos = [0];
-      if (boardsToDraw.length === 1) xPos = [0];
-      if (boardsToDraw.length === 2) xPos = [-100, 100];
-      if (boardsToDraw.length === 3) xPos = [0, -180, 180];
-
-      boardsToDraw.forEach(({ name, board }, i) => {
-        this.ctx.translate(xPos[i], 0);
-        this.drawTrack();
-        this.drawBin();
-        this.drawTilesOnTrack(board);
-        this.drawTilesInBin(board);
-        this.drawPaddleAndTiles(board);
-        this.drawHUD(board, name);
-        this.ctx.translate(-xPos[i], 0);
-      });
-    }
-  }
-
-  // --- Asset and Palette Setup ---
-  setupPalettes() {
-    const trackColors = [[0, 3, 0], [3, 0, 0], [3, 3, 0], [0, 1, 3], [3, 2, 0], [2, 2, 2], [1, 1, 1]];
-    const trackBlacklevel = [96, 64, 24, 23, 22, 21, 16, 16];
-    const trackGain = [50, 50, 50, 49, 48, 47, 40, 30];
-    for (let fret = 0; fret < 7; ++fret) {
-      PALETTES.track[fret] = [];
-      for (let z = 0; z < 8; z++) {
-        const r = trackBlacklevel[z] + trackGain[z] * trackColors[fret][0];
-        const g = trackBlacklevel[z] + trackGain[z] * trackColors[fret][1];
-        const b = trackBlacklevel[z] + trackGain[z] * trackColors[fret][2];
-        PALETTES.track[fret][z] = makecol(r, g, b);
-      }
+      context = 'MainMenu';
     }
 
-    const tileColors = [
-      [0, 0, 0], [3, 0, 0], [3, 2, 0], [3, 3, 0], [0, 3, 0], [0, 1, 3],
-      [2, 0, 3], [0, 3, 3], [3, 3, 3], [0, 2, 0], [2, 2, 2],
-    ];
-    const tileBlacklevel = [0, 0, 0, 0, 102];
-    const tileGain = [17 * 2, 17 * 3, 17 * 4, 17 * 5, 17 * 3];
-    for (let color = 0; color < N_COLORS; color++) {
-      PALETTES.tile[color] = [];
-      for (let z = 0; z < 5; ++z) {
-        PALETTES.tile[color][z + 1] = makecol(
-          (tileBlacklevel[z] + tileGain[z] * tileColors[color][0]),
-          (tileBlacklevel[z] + tileGain[z] * tileColors[color][1]),
-          (tileBlacklevel[z] + tileGain[z] * tileColors[color][2])
-        );
-      }
-    }
-  }
+    // Assemble the snapshot of all state the renderer needs.
+    const snapshot = {
+      context: context,
+      boardStates: [{ name: this.playerName, board: this.localBoard }, ...this.remotePlayers.values()],
+      currentMenu: topScreen === GAMEPLAY_SCREEN ? null : topScreen,
+      ticks: this.ticks,
+      playerName: this.playerName,
+      isHost: this.isSessionHost,
+      players: [
+        { id: this.playerId, name: this.playerName },
+        ...Array.from(this.remotePlayers.values(), p => ({ id: p.id, name: p.name }))
+      ],
+    };
 
-  createTileSprites() {
-    const width = TILE_BASE_WIDTH, height = TILE_BASE_HEIGHT;
-    const diff = height - TILE_STACK_OFFSET;
-    for (let c = 0; c < N_COLORS; c++) {
-      const canvas = new OffscreenCanvas(width, height);
-      const ctx = canvas.getContext('2d');
-      const palette = PALETTES.tile[c];
-      ctx.fillStyle = palette[4];
-      ctx.fillRect(0, diff, width, TILE_STACK_OFFSET);
-      const topFace = new Path2D();
-      topFace.moveTo(0, diff); topFace.lineTo(width, diff);
-      topFace.lineTo(width - diff, 0); topFace.lineTo(diff, 0);
-      topFace.closePath();
-      ctx.fillStyle = palette[2];
-      ctx.fill(topFace);
-      ctx.fillRect(0, height - 0.5, width, 1);
-      ASSETS.tileSprites[c] = canvas;
-    }
-  }
-
-  // --- Drawing Methods ---
-  drawTrack() {
-    const yBase = TRACK_FRONT_Y, yTop = yBase - TRACK_HEIGHT;
-    const xBotLeft = this.xcenter - TRACK_FRONT_WIDTH / 2, xBotRight = this.xcenter + TRACK_FRONT_WIDTH / 2;
-    const xTopLeft = this.xcenter - TRACK_BACK_WIDTH / 2, xTopRight = this.xcenter + TRACK_BACK_WIDTH / 2;
-
-    this.ctx.fillStyle = PALETTES.track[5][3];
-    const trackSurface = new Path2D();
-    trackSurface.moveTo(xBotLeft, yBase); trackSurface.lineTo(xBotRight, yBase);
-    trackSurface.lineTo(xTopRight, yTop); trackSurface.lineTo(xTopLeft, yTop);
-    trackSurface.closePath();
-    this.ctx.fill(trackSurface);
-
-    this.ctx.fillStyle = PALETTES.track[5][1];
-    const frets = 20;
-    const vanishingHeight = (yBase - yTop) * TRACK_FRONT_WIDTH / (TRACK_FRONT_WIDTH - TRACK_BACK_WIDTH);
-    const yZero = yBase - vanishingHeight;
-    const distFront = yBase - yZero, distBack = yTop - yZero;
-    for (let i = 0; i < frets; i++) {
-      const depthT = i / (frets - 1);
-      const reciprocalDist = lerp(1 / distFront, 1 / distBack, depthT);
-      const y = yZero + (1 / reciprocalDist);
-      const widthT = (y - yBase) / (yTop - yBase);
-      const width = lerp(TRACK_FRONT_WIDTH, TRACK_BACK_WIDTH, widthT);
-      this.ctx.fillRect(this.xcenter - width / 2, y, width, 1);
-    }
-
-    this.ctx.strokeStyle = PALETTES.track[5][1];
-    this.ctx.lineWidth = 1;
-    this.ctx.beginPath();
-    for (let x = 1; x < N_LANES; ++x) {
-      const laneX1 = lerp(xBotLeft, xBotRight, x / N_LANES);
-      const laneX2 = lerp(xTopLeft, xTopRight, x / N_LANES);
-      this.ctx.moveTo(laneX1, yBase); this.ctx.lineTo(laneX2, yTop);
-    }
-    this.ctx.stroke(); this.ctx.closePath();
-  }
-
-  drawBin() {
-    const x1 = this.xcenter - TRACK_FRONT_WIDTH / 2;
-    for (let y = 0; y < TRACK_FRONT_HEIGHT; ++y) {
-      this.ctx.fillStyle = PALETTES.track[5][y % 8];
-      this.ctx.fillRect(x1, TRACK_FRONT_Y + y, TRACK_FRONT_WIDTH, 1);
-    }
-    this.ctx.fillStyle = '#000';
-    this.ctx.fillRect(this.xcenter - TRACK_FRONT_WIDTH / 2, TRACK_FRONT_Y + TRACK_FRONT_HEIGHT, TRACK_FRONT_WIDTH, BIN_TOTAL_HT - 81);
-    this.ctx.fillStyle = '#222';
-    this.ctx.fillRect(this.xcenter - BIN_WIDTH / 2, TRACK_FRONT_Y + BIN_TOTAL_HT - 80, BIN_WIDTH, 80);
-    for (let y = 0; y < 8; ++y) {
-      const sliverY = TRACK_FRONT_Y + BIN_TOTAL_HT + y * 3;
-      this.ctx.fillStyle = PALETTES.track[5][7 - y];
-      this.ctx.fillRect(this.xcenter - y * 2 - (2 + BIN_WIDTH / 2), sliverY, (BIN_WIDTH) + y * 4 + 4, 3);
-    }
-    this.ctx.fillStyle = '#111';
-    this.ctx.fillRect(this.xcenter - TRACK_FRONT_WIDTH / 2 + 10, TRACK_FRONT_Y + 32, TRACK_FRONT_WIDTH - 20, 24);
-    this.ctx.fillStyle = '#333';
-    this.ctx.fillRect(this.xcenter - TRACK_FRONT_WIDTH / 2 + 10, TRACK_FRONT_Y + 55, TRACK_FRONT_WIDTH - 20, 2);
-  }
-
-  drawPaddleAndTiles(state) {
-    const ctx = this.ctx;
-    const paddleX = this.xcenter - TRACK_FRONT_WIDTH / 2 + state.paddleX * TILE_WIDTH + (TILE_WIDTH / 2) - (PADDLE_WIDTH / 2);
-    const numTilesOnPaddle = this.countTilesOnPaddle(state);
-    const paddleY = TRACK_FRONT_Y + TRACK_FRONT_HEIGHT + TILE_STACK_OFFSET * numTilesOnPaddle;
-
-    ctx.fillStyle = '#cccccc'; ctx.fillRect(paddleX, paddleY, PADDLE_WIDTH, PADDLE_HEIGHT);
-    ctx.fillStyle = '#999999'; ctx.fillRect(paddleX, paddleY + PADDLE_HEIGHT - 3, PADDLE_WIDTH, 3);
-
-    let tileY = paddleY - TILE_BASE_HEIGHT;
-    for (let y = numTilesOnPaddle - 1; y >= 0; y--) {
-      let tileColor = state.paddleTileColors[y];
-      if (tileColor === WILD_COLOR) tileColor = this.wildColor;
-      const sprite = ASSETS.tileSprites[tileColor];
-      if (sprite) ctx.drawImage(sprite, paddleX, tileY, TILE_WIDTH, TILE_BASE_HEIGHT);
-      tileY -= TILE_STACK_OFFSET;
-    }
-  }
-
-  drawTilesInBin(state) {
-    const ctx = this.ctx;
-    const dst_w = BIN_WIDTH / N_LANES, dst_h = TILE_BASE_HEIGHT;
-    const floorY = TRACK_FRONT_Y + BIN_TOTAL_HT + LIP_OFFSET;
-
-    for (let y = 0; y < BIN_HEIGHT; y++) {
-      for (let x = 0; x < N_LANES; x++) {
-        let tile = state.binTileColor[y][x];
-        if (tile) {
-          let tileColor = (tile & 0x0F);
-          if (tile & ATTR_MARKED) tileColor = this.ticks & LINE_CLEAR_FLICKER ? tileColor : -1;
-          else if (tileColor === WILD_COLOR) tileColor = this.wildColor;
-
-          const sprite = ASSETS.tileSprites[tileColor];
-          if (!sprite) continue;
-
-          const dst_x = this.xcenter - (BIN_WIDTH / 2) + x / N_LANES * BIN_WIDTH;
-          const dst_y = floorY - TILE_BASE_HEIGHT - (y * TILE_STACK_OFFSET);
-          ctx.drawImage(sprite, dst_x, dst_y, dst_w, dst_h);
-        }
-      }
-    }
-  }
-
-  drawTilesOnTrack(state) {
-    const ctx = this.ctx;
-    const yBase = TRACK_FRONT_Y, yTop = yBase - TRACK_HEIGHT;
-    const xBotLeft = this.xcenter - TRACK_FRONT_WIDTH / 2, xTopLeft = this.xcenter - TRACK_BACK_WIDTH / 2;
-    const vanishingHeight = (yBase - yTop) * TRACK_FRONT_WIDTH / (TRACK_FRONT_WIDTH - TRACK_BACK_WIDTH);
-    const yZero = yBase - vanishingHeight;
-    const distFront = yBase - yZero, distBack = yTop - yZero;
-
-    const zOffset = 1.0 - (state.progress % 1.0);
-    for (let z = TRACK_DEPTH - 1; z >= 0; --z) {
-      if (state.trackTileColor[z] <= 0) continue;
-      const tileZ = z + zOffset;
-      if (tileZ >= TRACK_DEPTH) continue;
-
-      const depthT = tileZ / TRACK_DEPTH;
-      const reciprocalDist = lerp(1 / distFront, 1 / distBack, depthT);
-      const tileBottomY = yZero + (1 / reciprocalDist);
-      const widthT = (tileBottomY - yBase) / (yTop - yBase);
-      const trackWidthAtY = lerp(TRACK_FRONT_WIDTH, TRACK_BACK_WIDTH, widthT);
-      const tileWidth = trackWidthAtY / N_LANES;
-      const scale = tileWidth / TILE_WIDTH;
-      const tileHeight = TILE_BASE_HEIGHT * scale;
-      const lane = state.trackTileX[z];
-      const tileLeftX = lerp(xBotLeft, xTopLeft, widthT) + (lane * tileWidth);
-
-      let tileColor = state.trackTileColor[z];
-      if (tileColor === WILD_COLOR) tileColor = this.wildColor;
-
-      const sprite = ASSETS.tileSprites[tileColor];
-      if (sprite) ctx.drawImage(sprite, tileLeftX, tileBottomY - tileHeight, tileWidth, tileHeight);
-    }
-  }
-
-  drawHUD(state, playerName = null) {
-    const xPos = 180;
-    const lineHeight = 11; let y = 2;
-    this.ctx.font = '10px monospace';
-    this.ctx.textAlign = 'left';
-    if (this.remotePlayers.size > 0) {
-      this.ctx.fillStyle = '#f0a020';
-      this.ctx.fillText(`${playerName} ${state === this.localBoard ? '(local)' : '(remote)'}`, xPos, lineHeight);
-    }
-    this.ctx.fillStyle = '#ffffff';
-    this.ctx.fillText(`Score: ${state.score}`, xPos, lineHeight * y++);
-    this.ctx.fillText(`Lives: ${state.lives}`, xPos, lineHeight * y++);
-    this.ctx.fillText(`Chain: ${state.chain}`, xPos, lineHeight * y++);
-    if (state.goalType !== FKGOAL_MARATHON) {
-      this.ctx.fillText(`${state.goalTarget - state.goalCount} ${state.goalType} to go`, xPos, lineHeight * y++);
-    }
-    if (state.lineClearFreezeTime) {
-      this.ctx.textAlign = 'center';
-      this.ctx.fillStyle = '#ff0000';
-      this.ctx.font = '16px monospace';
-      this.ctx.fillText(`+${state.lastLCPoints}`, this.xcenter, TRACK_FRONT_Y + 50);
-    }
-  }
-
-  drawStarfield() {
-    if (!this.drawStarfield.stars) {
-      this.drawStarfield.stars = [];
-      for (let i = 0; i < 80; i++) {
-        this.drawStarfield.stars.push({
-          x: Math.random() * this.ctx.canvas.width, y: Math.random() * this.ctx.canvas.height,
-          z: 0.5 + Math.random() * 2.5, size: Math.random() > 0.85 ? 2 : 1,
-          color: ['#fff', '#bbf', '#eef'][Math.floor(Math.random() * 3)],
-        });
-      }
-    }
-    for (const star of this.drawStarfield.stars) {
-      let y = (star.y + this.ticks * star.z * 0.01) % this.ctx.canvas.height;
-      this.ctx.fillStyle = star.color;
-      this.ctx.fillRect(star.x, y, star.size, star.size);
-    }
-  }
-
-  getPlayerList() {
-    return [
-      { id: this.playerId, name: this.playerName },
-      ...Array.from(this.remotePlayers.values(), p => ({ id: p.id, name: p.name }))
-    ];
-  }
-
-  drawLobby(x, y) {
-    this.ctx.save();
-    y += 16;
-    if (this.isSessionHost)
-      this.ctx.fillText('Waiting for players... (You are the host)', x, y);
-    else
-      this.ctx.fillText('Waiting for host to start game...', x, y);
-    this.ctx.font = '14px monospace';
-    const players = this.getPlayerList();
-    players.forEach((player, i) => {
-      this.ctx.fillText(`${i+1}. ${player.name}`, x, y + (i+1) * 16);
-    });
-    this.ctx.restore();
-  }
-
-  getMenuContentHeight() {
-    const { menu } = top(this.screenStack);
-    if (menu === MENU_MAP[LOBBY_SCREEN] || menu === MENU_MAP[LOBBY_HOST_SCREEN])
-      return 80;
-    return 0;
-  }
-
-  drawMenuContent(x, y) {
-    const { menu } = top(this.screenStack);
-    if (menu === MENU_MAP[LOBBY_SCREEN] || menu === MENU_MAP[LOBBY_HOST_SCREEN]) {
-      this.drawLobby(x, y);
-    }
-  }
-
-  drawMenu() {
-    const { menu, selectedIdx } = top(this.screenStack);
-
-    const menuText = menu.options.map(opt => opt.label);
-    const canvas = this.ctx.canvas;
-
-    let contentHeight = this.getMenuContentHeight();
-    const lineHeight = 12, menuMargin = 24;
-    if (contentHeight) contentHeight += menuMargin;
-    const menuHeight = contentHeight + menuText.length * lineHeight + menuMargin * 2;
-    const menuWidth = canvas.width * 0.75;
-    const menuLeft = (canvas.width - menuWidth) / 2;
-    const menuTop = (canvas.height - menuHeight) / 2;
-
-    this.ctx.fillStyle = '#000';
-    this.ctx.fillRect(0, 0, canvas.width, canvas.height);
-    this.ctx.lineWidth = 2;
-    this.ctx.strokeStyle = '#500';
-    this.ctx.strokeRect(menuLeft + 10 * Math.sin(this.ticks / 60), menuTop + 10 * Math.cos(this.ticks / 40), menuWidth, menuHeight);
-    this.ctx.strokeStyle = '#a00';
-    this.ctx.strokeRect(menuLeft, menuTop, menuWidth, menuHeight);
-    this.ctx.fillStyle = '#fff';
-    this.ctx.font = '22px Avenir';
-    this.ctx.fillText(menu.title, menuLeft, menuTop - 8);
-    this.ctx.font = '12px monospace';
-
-    const menuTextTop = menuTop + menuMargin + contentHeight;
-    for (let i = 0; i < menuText.length; i++) {
-      this.ctx.fillText(menuText[i], menuLeft + menuMargin, menuTextTop + (i + 1) * lineHeight - 1);
-      if (i === selectedIdx) {
-        this.ctx.fillStyle = '#f00';
-        this.ctx.beginPath();
-        this.ctx.arc(menuLeft + menuMargin - 9, menuTextTop + (i + 1) * lineHeight - 5, 3.5, 0, Math.PI * 2);
-        this.ctx.fill();
-        this.ctx.fillStyle = '#fff';
-      }
-    }
-
-    this.drawMenuContent(menuLeft + menuMargin, menuTop + menuMargin);
+    // Pass the snapshot to the renderer.
+    this.renderer.render(snapshot);
   }
 
   handleAction(action, payload) {
@@ -857,6 +524,7 @@ class Game {
           response.players.forEach(p => {
             if (p.id !== this.playerId && !this.remotePlayers.has(p.id)) {
               this.remotePlayers.set(p.id, {
+                id: p.id,
                 name: p.name,
                 board: new BoardState(this.localBoard.getConfig()),
                 input: new InputHandler(),
@@ -870,6 +538,7 @@ class Game {
       case ACTIONS.LEAVE_ROOM:
         if (this.broker) {
           this.broker.send('leave-room');
+          this.remotePlayers.clear();
           if (this.isSessionHost) {
             // If the host leaves, we should exit multiplayer
             this.exitMultiplayer();
@@ -899,7 +568,7 @@ class Game {
     }
     else if (this.input.newKeys.has(SELECT)) {
       const opt = opts[screen.selectedIdx];
-      if (opt) this.handleAction(opt.action, opt.payload);
+      if (opt && opt.action) this.handleAction(opt.action, opt.payload);
       sound.play('MENU_SELECT');
     } else if (this.input.newKeys.has(BACK)) {
       this.handleAction(ACTIONS.POP_SCREEN);

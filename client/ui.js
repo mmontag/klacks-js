@@ -12,7 +12,7 @@ export const ACTIONS = {
   EXIT_MULTIPLAYER: 'exitMultiplayer',
   START_MULTIPLAYER_GAME: 'startMultiplayerGame',
   EDIT_PLAYER_NAME: 'editPlayerName',
-}
+};
 
 export const GAMEPLAY_SCREEN = 'gameplayScreen'; // A sentinel for gameplay mode
 export const MAIN_MENU = 'mainMenu';
@@ -24,6 +24,37 @@ export const ROOM_LIST_MENU = 'roomListMenu';
 export const LOBBY_SCREEN = 'lobbyScreen';
 export const LOBBY_HOST_SCREEN = 'lobbyHostScreen';
 export const MULTIPLAYER_PAUSE_MENU = 'multiplayerPauseMenu';
+
+/**
+ * A custom render function for the multiplayer lobby screen.
+ * This is called by the Renderer to draw the player list.
+ * @param {CanvasRenderingContext2D} ctx - The rendering context.
+ * @param {object} payload - Data passed from the renderer.
+ * @param {number} payload.x - The top-left X coordinate for the content area.
+ * @param {number} payload.y - The top-left Y coordinate for the content area.
+ * @param {boolean} payload.isHost - Whether the local player is the host.
+ * @param {Array<object>} payload.players - The list of players in the lobby.
+ */
+function drawLobby(ctx, { x, y, isHost, players }) {
+  ctx.save();
+  const lineHeight = 16;
+  let currentY = y + lineHeight; // Start drawing below the top margin.
+
+  ctx.font = '12px monospace';
+  if (isHost) {
+    ctx.fillText('Waiting for players... (You are the host)', x, currentY);
+  } else {
+    ctx.fillText('Waiting for host to start game...', x, currentY);
+  }
+  currentY += lineHeight * 1.5; // Add extra space
+
+  ctx.font = '14px monospace';
+  players.forEach((player, i) => {
+    ctx.fillText(`${i + 1}. ${player.name}`, x, currentY);
+    currentY += lineHeight;
+  });
+  ctx.restore();
+}
 
 const mainMenu = {
   title: 'KLAX REBORN',
@@ -67,7 +98,7 @@ const gameSelectMenu = {
       }
     }
   ],
-}
+};
 
 const multiplayerMenu = {
   title: 'Multiplayer',
@@ -85,18 +116,27 @@ const multiplayerMenu = {
       action: ACTIONS.JOIN_MULTIPLAYER,
     },
   ],
-  // popAction: ACTIONS.EXIT_MULTIPLAYER,
-}
+};
 
-// Note: The options for this menu will be populated dynamically from the server.
 const roomListMenu = {
   title: 'Join a Game',
+  content: {
+    // This function provides dynamic text for the "waiting" animation.
+    text: (ticks) => `Waiting for rooms${'.'.repeat(Math.floor(ticks / 40) % 4)}`,
+    height: 11,
+    showWhenFn: (menu) => menu.options.length === 0,
+  },
+  // Options are populated dynamically by the server.
   options: [],
   popAction: ACTIONS.EXIT_MULTIPLAYER,
 };
 
 const lobbyScreen = {
   title: 'Lobby',
+  content: {
+    renderFn: drawLobby,
+    height: 80,
+  },
   options: [
     {
       label: 'Exit Lobby',
@@ -104,10 +144,14 @@ const lobbyScreen = {
     },
   ],
   popAction: ACTIONS.LEAVE_ROOM,
-}
+};
 
 const lobbyHostScreen = {
   title: 'Lobby',
+  content: {
+    renderFn: drawLobby,
+    height: 80,
+  },
   options: [
     {
       label: 'Start Game',
@@ -119,25 +163,16 @@ const lobbyHostScreen = {
     },
   ],
   popAction: ACTIONS.LEAVE_ROOM,
-}
+};
 
 const settingsMenu = {
   title: 'Settings [Not Implemented]',
   options: [
-    {
-      label: 'Music',
-      action: null,
-    },
-    {
-      label: 'Sound FX',
-      action: null,
-    },
-    {
-      label: 'Difficulty',
-      action: null,
-    },
+    { label: 'Music', action: null },
+    { label: 'Sound FX', action: null },
+    { label: 'Difficulty', action: null },
   ]
-}
+};
 
 const pauseMenu = {
   title: 'Paused',
@@ -169,7 +204,7 @@ const multiplayerPauseMenu = {
       action: ACTIONS.QUIT_TO_MAIN_MENU,
     },
   ],
-}
+};
 
 export const MENU_MAP = {
   [MAIN_MENU]: mainMenu,
