@@ -17,6 +17,13 @@ sound.add({
   MENU_BACK: './sounds/menu-back.wav',
 });
 
+export const ORGANIC_SOUNDS = [
+  'MISS',
+  'CATCH',
+  'DROP',
+  'TOSS'
+];
+
 sound.disableAutoPause = true;
 sound.volumeAll = 0.5;
 

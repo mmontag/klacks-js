@@ -21,7 +21,7 @@ import {
 } from './constants.js';
 import { NetBroker } from './broker.js';
 import { Renderer } from './renderer.js';
-import sound from './audio.js';
+import sound, { ORGANIC_SOUNDS } from './audio.js';
 import { InputHandler, KEY_MAP, KEYS } from './input.js';
 
 
@@ -231,11 +231,8 @@ class Game {
 
     this.draw();
     this.localBoard.soundsToPlay.forEach(soundName => {
-      if (soundName === 'MISS') {
-        sound.play('MISS', { speed: 0.8 + Math.random() * 0.4 });
-      } else {
-        sound.play(soundName);
-      }
+      const options = (ORGANIC_SOUNDS.includes(soundName)) ? { speed: 0.9 + Math.random() * 0.4 } : {};
+      sound.play(soundName, options);
     });
     this.localBoard.soundsToPlay.clear();
 
