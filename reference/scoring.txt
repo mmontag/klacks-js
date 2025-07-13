@@ -1,0 +1,142 @@
+https://tetrisconcept.net/threads/who-likes-klax.421/#post-17921
+Posted by Zaphod77
+May 27, 2009
+
+well there are 10 colors, plus wild tile.
+
+so we assign 16 bits per tile.
+
+1
+2
+4
+8
+16
+32
+64
+128
+256
+512
+
+and wild would be
+
+1023
+
+now we simply and three ajacent positions, and if we get a non zero number, we have a match.
+
+This also automatically catches the 4 and 5 long klaxes, and gives them the appropriate count. Add to klax counter, if the right direction.
+
+Check every possible 3 long match line before deletes. First we start with the horizontals. GO thru the tiles, amrking the number of horizontla klaxes eahc is used in.
+
+Next we process those klaxes for score, according to table below.
+
+vertical horizontal diagonal
+
+3-KLAX 50 1,000 5,000
+4-KLAX 10,000 5,000 10,000
+5-KLAX 15,000 10,000 20,000
+
+Yes, a vertical 5 klax IS possible. you have to drop the third thru 5th tiles while another delete is happening elsewhere. You can also cheat on NES klax only and drop pieces WHILE tiles are falling from a delete. This cannot be done on the arcade.
+
+So we are doing horizontals. the following patters are possible.
+
+111..
+.111.
+..111
+
+single horizontal: 1 multiplier
+
+1221.
+.1221
+
+horizontal 4 klax: 1 multiplier
+
+12321
+
+horizontal 5 klax: 1 multiplier
+
+11211
+
+two horizonal 3 klaxes, scored by wild tile: 2 multiplier (this is important)
+
+NOw, we do the same two pass process for vertical.
+
+Then the five diagonals for 1 direction.
+
+Then the five for the other direction. note that some of these diagonals are short, and have less options for them.
+
+multiply total score by klax multiplier.
+
+flash tiles and play sound effect during delay.
+
+Award score.
+
+Apply klax count against total, erase klax count.
+
+delete tiles, make tiles fall down.
+
+perform next klax sweep, only if none are found, reset multiplier.
+
+Not so hard.
+
+---
+
+I very well may just suck, but i have serious issues trying to place 8 colors.
+
+When there are four or five, it's trivial to place all of them.
+
+WHen there ie six, you keep the sixth color on the paddle, and can still place the other five every time.
+
+Once you get up to seven, the safety net is gone, and you evenjtually will have to cover yourself and start juggling pieces. You can still go for verticals, and every time you get three of one of the colors that doesn't fit, jump them in the pit immediately. That works a fair amount of the time in the early levels before the diffculty ramps up.
+
+But eight is just too many for me to even do that reliably. And that's not even the maximum number of colors.
+
+The max is TEN.
+
+At level 60, the dark green tiles are added, and at 90, they add the gray ones.
+
+SO the color spectrum is
+
+Red, orange, yellow, green, blue, purple, cyan, white, dark green, and gray.
+
+
+---
+
+https://www.smspower.org/Development/KLAX-GG
+
+At location 26550 ($67B6) in the rom there are ASCII strings for the all hints that appear in game when the player enters a wave. Here they are, formatted for better readability (e.g. with removed redundant spaces).
+
+A KLAX is 3 tiles of the same color in a row.
+The paddle can hold up to 5 tiles.
+Complete more DIAGONAL KLAXs for higher score!
+Use WILD TILE to complete any KLAX.
+Tiles speed up while joystick is pulled down.
+Push joystick up to toss tiles back temporarily.
+Push button two to toss tiles back temporarily.
+Play KLAX every day! Choose higher levels at wave warp!
+Set up tiles to cause CHAIN REACTION KLAXs!
+Multiple KLAXs increases score multiplier.
+A 4 in a row KLAX counts as 2 KLAXs.
+A 5 in a row KLAX counts as 3 KLAXs.
+Only 10 waves to go!
+KLAX on!
+This is the last wave of KLAX.
+Good Luck!
+Remember to blink your eyes occasionally!
+There's always plenty of time to play KLAX.
+Horizontal KLAXs score more than Verticals.
+There are 100 waves in KLAX.
+3 High Verticals are only worth 50 points.
+DROPMETER size can be changed at WARP screen.
+2 more waves until WARP screen.
+Don't worry, you are playing KLAX!
+Too many tossed back tiles can cause trouble.
+Buy low sell high.
+Sometimes Verticals are best!
+This one is fast!
+Get KLAXs early in each wave!
+5 in a rows can make POINTs waves easier!
+DROPMETER is cleared at WARP screen!
+Get 4 in a rows often to help make it through!
+Get 5 in a row early for a quick point boost!
+DON'T GIVE UP NOW!
+Make a BIG X on this wave for SECRET WARP!!

@@ -1,0 +1,82 @@
+https://gamefaqs.gamespot.com/arcade/583781-klax/faqs/31449
+
+  4. LEVEL LAYOUT
+
+    4-1. OUTLINE
+
+  After the first five introductory levels, the game follows a certain
+pattern. Every five-wave set contains:
+
+1. Klax wave(get X 3-in-a-row Klax in any direction, where 4 in a row count
+as 2 Klax and 5 count as 3 Klax.
+2. Diagonal wave(X diagonal klaxes)
+3. Tile wave(let X tiles pass without losing)
+4. Points wave(score X thousand points)
+5. Horizontal wave(X horizontal klaxes)
+
+  I present the outline below noting the tutorial levels and when new colors
+appear.
+
+level 1: orange, yellow, red, green tiles
+level 2: add blue tiles
+level 3: add purple, white tiles
+level 6: add light blue tiles, "wild" tiles
+level 60: dark green tiles appear
+level 90: grey tiles appear
+
+Level 1 requires 3 klaxes.
+Level 2 requires 5 klaxes.
+Level 3 requires 3 diagonals.
+Level 4 requires 10000 points.
+Level 5 requires you to survive 40 tiles.
+Levels 99 and 100 are switched. 99 requires 6 tiles and is very fast. 100
+requires 250000 points and is relatively trivial. The tiles are slow. You
+just need patience.
+
+F indicates a warning that the level is fast. This usually accompanies a
+steep drop in the number of klaxes needed.
+
+Lev|Klx|    Lev|Dia|    Lev|Til|    Lev|Pts|    Lev|Hor|
+---+---+    ---+---+    ---+---+    ---+---+    ---+---+
+  6) 10|      7) 6 |      8) 55|      9) 25|     10) 5 |
+ 11) 15|     12) 13|     13) 75|     14) 25|     15) 10|
+ 16) 15|     17) 13|     18) 75|     19) 30|     20) 13|
+ 21) 20|     22) 13|     23) 65|     24) 35|     25) 13|
+ 26) 30|     27) 13|     28) 80|     29) 35|     30) 15| [slow]
+ 31)f30|     32)f13|     33) 80|     34) 40|     35) 5f|
+ 36) 30|     37) 13|     38) 90|     39) 40|     40) 15|
+ 41) 35|     42) 13|     43) 90|     44) 50|     45) 15|
+ 46)?35|     47) 13|     48) 90|     49) 55|     50) 18|
+ 51) 30|     52) 13|     53) 90|     54) 60|     55) 18|
+ 56) 30|     57) 5f|     58) 90|     59) 60|     60) 18|
+ 61) 30|     62) 15|     63) 90|     64) 70|     65) 13|
+ 66) 30|     67) 15|     68)100|     69) 70|     70) 15|
+ 71) 35|     72) 13|     73)100|     74) 75|     75) 15|
+ 76) 22|     77) 6f|     78)100|     79) 80|     80) 20|
+ 81) 40|     82) 20|     83)100|     84)100|     85) 5f|
+ 86) 30|     87) 20|     88)100|     89)100|     90) 20|
+ 91) 25|     92) 13|     93)100|     94) 70|     95) 15|
+ 96) 30|     97) 6f|     98) 50|     99) 6 |    100)250| * see above
+
+    4-2. WARP PATTERNS, GRAPHICS, ETC.
+
+  Graphic backgrounds repeat every 30 waves. They are the same for each 5-way
+set.
+
+Levels 1-5 have circles in the background.
+Levels 6-10 have a forest in back.
+Levels 11-15 take place on a space station/ship carrier.
+Levels 16-20 take place on an aircraft carrier.
+Levels 21-25 have a car lot with the Klax hand(forms K-L) sign featured
+prominently.
+Levels 26-30 take place with a hand under the conveyor belt.
+
+  For warp patterns, you can advance from 6 to 51(i.e. 45 levels) or 11 to 56
+for the same amount. I'm not sure about 16 and on. After any fifth level, you
+can warp six or eleven levels ahead...up to the maximum of 91.
+
+  To get through the game in as few credits as possible, I recommend going to
+level 11, trying to get a warp(fail a few times--it's no problem--it will
+take less than plowing through) and then going up to 61 before warping to 76
+and 91. Then just clear the final ten levels, which aren't notably tougher
+than the previous ones.
