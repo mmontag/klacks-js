@@ -55,6 +55,11 @@ export class BoardState {
     this.trackTileX[TRACK_DEPTH - 1] = nextX;
   }
 
+  isGoalReached() {
+    if (this.goalType === GOALS.MARATHON) return false;
+    return this.goalCount >= this.goalTarget;
+  }
+
   reset(config = this.config) {
     this.seed = config.seed ?? Date.now();
     this.lives = config.lives ?? N_INITIAL_LIVES;
@@ -78,6 +83,9 @@ export class BoardState {
     this.goalCount = 0;
     this.chain = 0;
     this.score = 0;
+    this.linesH = 0;
+    this.linesV = 0;
+    this.linesD = 0;
     this.lastLCPoints = 0;
     this.soundsToPlay = new Set();
     this.lineClearFreezeTime = 0;

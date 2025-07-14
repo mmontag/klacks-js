@@ -274,6 +274,9 @@ export function lineCheck(state) {
     const linesH = horz[0] + 2 * horz[1] + 3 * horz[2];
     const linesV = vert[0] + 2 * vert[1] + 3 * vert[2];
     const linesD = diag[0] + 2 * diag[1] + 3 * diag[2];
+    state.linesH += linesH;
+    state.linesV += linesV;
+    state.linesD += linesD;
     if (state.goalType === GOALS.LINES) {
       state.goalCount += linesH;
     }
