@@ -13,7 +13,9 @@ import {
   LOBBY_HOST_SCREEN,
   LOBBY_SCREEN,
   ROOM_LIST_MENU,
-  MULTIPLAYER_PAUSE_MENU, GAME_OVER_SCREEN,
+  MULTIPLAYER_PAUSE_MENU,
+  GAME_OVER_SCREEN,
+  GAME_SUMMARY_SCREEN,
 } from './ui.js';
 import { BoardState, advanceBoard } from './simulator.js';
 import {
@@ -275,10 +277,17 @@ class Game {
       // this.localBoard.suspended = true;
       this.screenStack.push({ menu: MENU_MAP[GAME_OVER_SCREEN], selectedIdx: 0 });
     }
-    if (this.localBoard.goalCount >= this.localBoard.goalTarget) {
+    if (this.localBoard.isGoalReached() && this.localBoard.lineClearFreezeTime === 0) {
       console.log("Goal achieved! Final Score:", this.localBoard.score);
-      // this.localBoard.suspended = true;
-      this.screenStack.push({ menu: MENU_MAP[GAME_OVER_SCREEN], selectedIdx: 0 });
+      const summary = {
+        'Time:        ': (this.localBoard.tick / 120).toFixed(1) + 's',
+        'Verticals:   ': this.localBoard.linesV,
+        'Horizontals: ': this.localBoard.linesH,
+        'Diagonals:   ': this.localBoard.linesD,
+        'Total Klaxes:': this.localBoard.linesH + this.localBoard.linesV + this.localBoard.linesD,
+        'Final Score: ': this.localBoard.score,
+      };
+      this.screenStack.push({ menu: MENU_MAP[GAME_SUMMARY_SCREEN], selectedIdx: 0, contentData: { summary } });
     }
   }
 

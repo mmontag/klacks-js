@@ -39,17 +39,17 @@ const ASSETS = { tileSprites: [] };
 /**
  * A helper class to simplify drawing consecutive lines of text.
  */
-class TextWriter {
+export class TextWriter {
   /**
    * @param {CanvasRenderingContext2D} ctx The canvas rendering context.
    * @param {number} startX The starting X coordinate for all lines.
    * @param {number} startY The starting Y coordinate for the first line.
-   * @param {number} [lineHeight=11] The vertical distance between lines.
+   * @param {number} [lineHeight=12] The vertical distance between lines.
    */
-  constructor(ctx, startX, startY, lineHeight = 11) {
+  constructor(ctx, startX, startY, lineHeight = 12) {
     this.ctx = ctx;
     this.x = startX;
-    this.y = startY;
+    this.y = startY + lineHeight; // y-coord is top down; text is positioned by baseline.
     this.lineHeight = lineHeight;
   }
 
@@ -111,7 +111,7 @@ export class Renderer {
     // Step 1: Draw the Background Layer based on game context.
     this.drawStarfield(ticks);
     if (screenStack.includes(GAMEPLAY_SCREEN)) {
-      this.drawGameWorld(boardStates, playerName, wildColor);
+      this.drawGameplay(boardStates, playerName, wildColor);
     } else {
       // Menu background
       this.ctx.fillStyle = '#000';
@@ -125,12 +125,7 @@ export class Renderer {
     }
   }
 
-  // --- Drawing Methods ---
-
-  /**
-   * Orchestrates the drawing of all game boards for all players.
-   */
-  drawGameWorld(boardStates, localPlayerName, wildColor) {
+  drawGameplay(boardStates, localPlayerName, wildColor) {
     const boards = boardStates || [];
     let xPos = [0]; // Default position for single player.
     // Adjust x-positions for multiplayer layouts.
@@ -145,8 +140,8 @@ export class Renderer {
       this.drawBin();
       this.drawTilesOnTrack(board, wildColor);
       this.drawTilesInBin(board, wildColor);
-      this.drawPaddleAndTiles(board, wildColor);
       this.drawHUD(board, name, name === localPlayerName);
+      this.drawPaddleAndTiles(board, wildColor);
       this.ctx.restore();
     });
   }
@@ -155,7 +150,7 @@ export class Renderer {
    * Draws a generic menu box with a title, options, and optional custom content.
    */
   drawMenuBox(menuState, ticks, isHost, players) {
-    const { menu, selectedIdx } = menuState;
+    const { menu, selectedIdx, contentData } = menuState;
     const canvas = this.ctx.canvas;
     const lineHeight = 12, menuMargin = 24;
 
@@ -185,17 +180,20 @@ export class Renderer {
     const menuTop = (canvas.height - menuHeight) / 2;
 
     // Draw the inset box background with transparency.
-    this.ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
+    this.ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
     this.ctx.fillRect(menuLeft, menuTop, menuWidth, menuHeight);
 
     // Draw decorations and title.
+    this.ctx.font = '22px Avenir';
+    const menuTitleWidth = this.ctx.measureText(menu.title).width;
+    this.ctx.fillStyle = '#000c';
+    this.ctx.fillRect(menuLeft, menuTop - 30, menuTitleWidth + 8, 30);
+    this.ctx.fillStyle = '#fff';
+    this.ctx.fillText(menu.title, menuLeft, menuTop - 8);
+    this.ctx.font = '12px monospace';
     this.ctx.lineWidth = 2;
     this.ctx.strokeStyle = '#a00';
     this.ctx.strokeRect(menuLeft, menuTop, menuWidth, menuHeight);
-    this.ctx.fillStyle = '#fff';
-    this.ctx.font = '22px Avenir';
-    this.ctx.fillText(menu.title, menuLeft + menuMargin, menuTop - 8);
-    this.ctx.font = '12px monospace';
 
     // Draw custom content block if it should be shown.
     if (shouldShowContent && contentHeight > 0) {
@@ -203,18 +201,18 @@ export class Renderer {
       const contentY = menuTop + menuMargin;
       if (content.renderFn) {
         // For complex content, call a dedicated render function.
-        content.renderFn(this.ctx, { x: contentX, y: contentY, isHost, players });
+        content.renderFn(this.ctx, { x: contentX, y: contentY, isHost, players, contentData });
       } else if (content.text) {
         // For simple text, use a TextWriter.
         const text = typeof content.text === 'function' ? content.text(ticks) : content.text;
-        const writer = new TextWriter(this.ctx, contentX, contentY + lineHeight, lineHeight);
+        const writer = new TextWriter(this.ctx, contentX, contentY, lineHeight);
         writer.write(text);
       }
     }
 
     // Draw menu options and selector using a TextWriter.
     const menuTextTop = menuTop + menuMargin + paddedContentHeight;
-    const optionsWriter = new TextWriter(this.ctx, menuLeft + menuMargin, menuTextTop + lineHeight, lineHeight);
+    const optionsWriter = new TextWriter(this.ctx, menuLeft + menuMargin, menuTextTop, lineHeight);
 
     menu.options.forEach((option, i) => {
       if (i === selectedIdx) {
@@ -419,7 +417,6 @@ export class Renderer {
     this.ctx.font = '10px monospace';
     this.ctx.textAlign = 'left';
 
-    // Use the TextWriter for clean, sequential line drawing.
     const writer = new TextWriter(this.ctx, 180, 11);
 
     if (playerName) {
@@ -433,13 +430,14 @@ export class Renderer {
     writer.write(`Chain: ${state.chain}`);
 
     if (state.goalType !== GOALS.MARATHON) {
-      writer.write(`${state.goalTarget - state.goalCount} ${state.goalType} to go`);
+      const remaining = Math.max(0, state.goalTarget - state.goalCount);
+      writer.write(`${remaining} ${state.goalType} to go`);
     }
 
     if (state.lineClearFreezeTime) {
       this.ctx.textAlign = 'center';
-      this.ctx.fillStyle = '#ff0000';
-      this.ctx.font = '16px monospace';
+      this.ctx.fillStyle = '#22dd44';
+      this.ctx.font = '16px sans-serif';
       this.ctx.fillText(`+${state.lastLCPoints}`, this.xcenter, TRACK_FRONT_Y + 50);
     }
   }

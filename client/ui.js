@@ -1,4 +1,5 @@
 import { GOALS } from './constants.js';
+import { TextWriter } from './renderer.js';
 
 export const ACTIONS = {
   PUSH_SCREEN: 'pushScreen',
@@ -25,6 +26,7 @@ export const LOBBY_SCREEN = 'lobbyScreen';
 export const LOBBY_HOST_SCREEN = 'lobbyHostScreen';
 export const MULTIPLAYER_PAUSE_MENU = 'multiplayerPauseMenu';
 export const GAME_OVER_SCREEN = 'gameOverScreen';
+export const GAME_SUMMARY_SCREEN = 'gameSummaryScreen';
 
 /**
  * A custom render function for the multiplayer lobby screen.
@@ -53,6 +55,16 @@ function drawLobby(ctx, { x, y, isHost, players }) {
   players.forEach((player, i) => {
     ctx.fillText(`${i + 1}. ${player.name}`, x, currentY);
     currentY += lineHeight;
+  });
+  ctx.restore();
+}
+
+function drawGameSummary(ctx, { x, y, contentData }) {
+  const { summary } = contentData;
+  ctx.save();
+  const writer = new TextWriter(ctx, x, y);
+  Object.entries(summary).forEach(([key, value]) => {
+    writer.write(`${key} ${value}`);
   });
   ctx.restore();
 }
@@ -233,6 +245,24 @@ const gameOverScreen = {
   ]
 }
 
+const gameSummaryScreen = {
+  title: 'Game Summary',
+  content: {
+    renderFn: drawGameSummary,
+    height: 80,
+  },
+  options: [
+    {
+      label: 'Retry',
+      action: ACTIONS.START_GAME,
+    },
+    {
+      label: 'Quit to Main Menu',
+      action: ACTIONS.QUIT_TO_MAIN_MENU,
+    }
+  ]
+}
+
 export const MENU_MAP = {
   [MAIN_MENU]: mainMenu,
   [PAUSE_MENU]: pauseMenu,
@@ -244,4 +274,5 @@ export const MENU_MAP = {
   [LOBBY_HOST_SCREEN]: lobbyHostScreen,
   [ROOM_LIST_MENU]: roomListMenu,
   [GAME_OVER_SCREEN]: gameOverScreen,
+  [GAME_SUMMARY_SCREEN]: gameSummaryScreen,
 };
