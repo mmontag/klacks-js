@@ -57,6 +57,9 @@ export class BoardState {
 
   isGoalReached() {
     if (this.goalType === GOALS.MARATHON) return false;
+    if (this.needLineCheck) return false;
+    if (this.lineClearFreezeTime > 0) return false;
+
     return this.goalCount >= this.goalTarget;
   }
 

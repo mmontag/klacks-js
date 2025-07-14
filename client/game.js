@@ -277,7 +277,7 @@ class Game {
       // this.localBoard.suspended = true;
       this.screenStack.push({ menu: MENU_MAP[GAME_OVER_SCREEN], selectedIdx: 0 });
     }
-    if (this.localBoard.isGoalReached() && this.localBoard.lineClearFreezeTime === 0) {
+    if (this.localBoard.isGoalReached()) {
       console.log("Goal achieved! Final Score:", this.localBoard.score);
       const summary = {
         'Time:        ': (this.localBoard.tick / 120).toFixed(1) + 's',
