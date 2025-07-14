@@ -34,7 +34,7 @@ const myStorage = sessionStorage;
 class Game {
   constructor(canvasId) {
     const canvas = document.getElementById(canvasId);
-    this.ctx = canvas.getContext('2d', { alpha: false });
+    this.ctx = canvas.getContext('2d', { alpha: true });
     this.screenStack = [{ menu: MENU_MAP[MAIN_MENU], selectedIdx: 0 }];
     this.playerId = null;
     this.ticks = 0;
@@ -276,8 +276,7 @@ class Game {
       console.log("Game Over! Final Score:", this.localBoard.score);
       // this.localBoard.suspended = true;
       this.screenStack.push({ menu: MENU_MAP[GAME_OVER_SCREEN], selectedIdx: 0 });
-    }
-    if (this.localBoard.isGoalReached()) {
+    } else if (this.localBoard.isGoalReached()) {
       console.log("Goal achieved! Final Score:", this.localBoard.score);
       const summary = {
         'Time:        ': (this.localBoard.tick / 120).toFixed(1) + 's',

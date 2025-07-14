@@ -108,14 +108,13 @@ export class Renderer {
     // Derive the wild color from ticks. It's a purely visual effect.
     const wildColor = (ticks >> 3) % N_COLORS_DEFAULT;
 
-    // Step 1: Draw the Background Layer based on game context.
-    this.drawStarfield(ticks);
     if (screenStack.includes(GAMEPLAY_SCREEN)) {
-      this.drawGameplay(boardStates, playerName, wildColor);
-    } else {
-      // Menu background
       this.ctx.fillStyle = '#000';
       this.ctx.fillRect(0, 0, this.ctx.canvas.width, this.ctx.canvas.height);
+      this.drawStarfield(ticks);
+      this.drawGameplay(boardStates, playerName, wildColor);
+    } else {
+      // Menu background - currently transparent
     }
 
     // Step 2: Draw the UI Layer (Menus) on top.
@@ -453,7 +452,7 @@ export class Renderer {
       }
     }
     for (const star of this.stars) {
-      let y = (star.y + ticks * star.z * 0.01) % this.ctx.canvas.height;
+      let y = (star.y + ticks * star.z * 0.02) % this.ctx.canvas.height;
       this.ctx.fillStyle = star.color;
       this.ctx.fillRect(star.x, y, star.size, star.size);
     }
