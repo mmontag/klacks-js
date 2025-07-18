@@ -5,11 +5,11 @@ const soundDefinitions = {
   YEAH: './sounds/voice-yeah.wav',
   MISS: {
     src: [
-      '/sounds/scream-734376.wav',
-      '/sounds/Evilhrte.ogg',
-      '/sounds/Evilhrtf.ogg',
-      '/sounds/Evilhrtj.ogg',
-      '/sounds/Evilhrtk.ogg',
+      './sounds/scream-734376.wav',
+      './sounds/Evilhrte.ogg',
+      './sounds/Evilhrtf.ogg',
+      './sounds/Evilhrtj.ogg',
+      './sounds/Evilhrtk.ogg',
     ],
     pitchRange: [0.9, 1.3],
   },
