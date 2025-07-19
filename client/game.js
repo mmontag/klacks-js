@@ -37,26 +37,29 @@ class Game {
   constructor(canvasId) {
     const canvas = document.getElementById(canvasId);
     this.ctx = canvas.getContext('2d', { alpha: true });
-    this.screenStack = [{ menu: MENU_MAP[MAIN_MENU], selectedIdx: 0 }];
-    this.playerId = null;
-    this.ticks = 0;
-
-    /**
-     * @type {BoardState}
-     */
-    this.localBoard = new BoardState();
-    this.input = new InputHandler(this.playerId);
+    this.input = new InputHandler();
     this.lastTimeMs = 0;
     this.accumulator = 0;
     this.gameLoop = this.gameLoop.bind(this);
-    this.playerName = myStorage.getItem('playerName');
 
     this.broker = null;
-    this.isSessionHost = false;
-
-    this.remotePlayers = new Map();
 
     this.renderer = new Renderer(this.ctx);
+
+    this.gameState = {
+      screenStack: [{ menu: MENU_MAP[MAIN_MENU], selectedIdx: 0 }],
+      ticks: 0,
+      isMultiplayer: false,
+      players: [
+        {
+          id: null,
+          name: myStorage.getItem('playerName'),
+          isLocal: true,
+          isHost: false,
+          board: new BoardState(),
+        }
+      ],
+    };
 
     this.attachKeyHandlers();
 
@@ -71,6 +74,10 @@ class Game {
     window.addEventListener('focus', () => {
       sound.volumeAll = 1.0;
     });
+  }
+
+  getLocalPlayer() {
+    return this.gameState.players[0];
   }
 
   attachKeyHandlers() {
@@ -89,9 +96,9 @@ class Game {
       this.input.send(event);
 
       // If in a multiplayer game, send the input to the server
-      if (this.broker && top(this.screenStack) === GAMEPLAY_SCREEN) {
+      if (this.gameState.isMultiplayer && top(this.gameState.screenStack) === GAMEPLAY_SCREEN) {
         this.broker.send('input', {
-          tick: this.localBoard.tick,
+          tick: this.getLocalPlayer().board.tick,
           event: event,
         });
       }
@@ -104,11 +111,11 @@ class Game {
   promptForPlayerName() {
     let playerName = prompt(
       'Enter your player name (up to 10 characters):',
-      this.playerName ?? '');
+      this.getLocalPlayer().name ?? '');
     if (playerName) {
       // Trim whitespace and limit to 10 characters
       playerName = playerName.trim().substring(0, 10);
-      this.playerName = playerName;
+      this.getLocalPlayer().name = playerName;
       myStorage.setItem('playerName', playerName);
     }
   }
@@ -118,9 +125,9 @@ class Game {
       this.broker.close();
       this.broker = null;
     }
-    this.remotePlayers.clear();
-    this.isSessionHost = false;
-    this.playerId = null;
+    this.gameState.isMultiplayer = false;
+    this.gameState.players = [this.getLocalPlayer()];
+    this.getLocalPlayer().isHost = false;
     console.log("Exited multiplayer mode.");
   }
 
@@ -128,25 +135,26 @@ class Game {
     if (this.broker) return; // Already connected
 
     this.broker = new NetBroker('klacks');
+    this.gameState.isMultiplayer = true;
 
-    while (!this.playerName) {
+    while (!this.getLocalPlayer().name) {
       this.promptForPlayerName();
     }
 
-    if (this.playerName) {
-      this.broker.send('player-info', { playerName: this.playerName });
+    if (this.getLocalPlayer().name) {
+      this.broker.send('player-info', { playerName: this.getLocalPlayer().name });
     }
 
     if (isHosting) {
-      this.isSessionHost = true;
+      this.getLocalPlayer().isHost = true;
       this.broker.send('create-room', {}, (response) => {
         if (response.error) {
           console.error(response.error);
           this.exitMultiplayer();
           return;
         }
-        this.playerId = response.playerId;
-        this.screenStack.push({ menu: MENU_MAP[LOBBY_HOST_SCREEN], selectedIdx: 0 });
+        this.getLocalPlayer().id = response.playerId;
+        this.gameState.screenStack.push({ menu: MENU_MAP[LOBBY_HOST_SCREEN], selectedIdx: 0 });
       });
     }
 
@@ -155,41 +163,44 @@ class Game {
 
     socket.on('player-joined', (data) => {
       console.log(`Player ${data.playerName} (${data.playerId}) joined.`);
-      if (data.playerId === this.playerId) return; // Should not happen, but safeguard
-      this.remotePlayers.set(data.playerId, {
+      if (data.playerId === this.getLocalPlayer().id) return; // Should not happen, but safeguard
+      this.gameState.players.push({
         id: data.playerId,
         name: data.playerName,
+        isLocal: false,
+        isHost: false,
         board: null,
-        input: null,
+        input: new InputHandler(),
         buffer: [],
       });
     });
 
     socket.on('player-left', (data) => {
       console.log(`Player ${data.playerName} (${data.playerId}) has left.`);
-      this.remotePlayers.delete(data.playerId);
+      this.gameState.players = this.gameState.players.filter(p => p.id !== data.playerId);
     });
 
     socket.on('start-game', (data) => {
       const { config } = data;
       console.log(`Starting game with seed ${config.seed}...`);
-      this.screenStack = [GAMEPLAY_SCREEN]; // Switch to gameplay screen
-      this.localBoard = new BoardState(config);
-      // Initialize boards for all remote players
-      this.remotePlayers.forEach(p => {
+      this.gameState.screenStack = [GAMEPLAY_SCREEN]; // Switch to gameplay screen
+      this.gameState.players.forEach(p => {
         p.board = new BoardState(config);
-        p.board.suspended = true;
-        p.buffer = [];
-        p.input = new InputHandler();
+        if (!p.isLocal) {
+          p.board.suspended = true;
+          p.buffer = [];
+        }
       });
       // Delayed start to absorb network jitter
       setTimeout(() => {
-        this.remotePlayers.forEach(p => p.board.suspended = false);
+        this.gameState.players.forEach(p => {
+          if (!p.isLocal) p.board.suspended = false;
+        });
       }, 250);
     });
 
     socket.on('input', (data) => {
-      const player = this.remotePlayers.get(data.playerId);
+      const player = this.gameState.players.find(p => p.id === data.playerId);
       if (player && player.buffer) {
         player.buffer.push(data);
       }
@@ -197,11 +208,11 @@ class Game {
 
     socket.on('new-host', (data) => {
       console.log(`Server assigned new host: ${data.hostId}`);
-      this.isSessionHost = (data.hostId === this.playerId);
+      this.gameState.players.forEach(p => p.isHost = (p.id === data.hostId));
       // If we are in the lobby and just became host, switch to host menu
-      const currentScreen = top(this.screenStack);
-      if (this.isSessionHost && currentScreen.menu === MENU_MAP[LOBBY_SCREEN]) {
-        this.screenStack[this.screenStack.length-1] = { menu: MENU_MAP[LOBBY_HOST_SCREEN], selectedIdx: 0 };
+      const currentScreen = top(this.gameState.screenStack);
+      if (this.getLocalPlayer().isHost && currentScreen.menu === MENU_MAP[LOBBY_SCREEN]) {
+        this.gameState.screenStack[this.gameState.screenStack.length-1] = { menu: MENU_MAP[LOBBY_HOST_SCREEN], selectedIdx: 0 };
       }
     });
 
@@ -216,7 +227,7 @@ class Game {
 
     socket.on('winner', (data) => {
       console.log(`${data.playerName} has won the match.`);
-      this.screenStack.push({ menu: MENU_MAP[MULTIPLAYER_SUMMARY_SCREEN], selectedIdx: 0 });
+      this.gameState.screenStack.push({ menu: MENU_MAP[MULTIPLAYER_SUMMARY_SCREEN], selectedIdx: 0 });
     });
   }
 
@@ -227,11 +238,11 @@ class Game {
 
   startNewGame(config = {}) {
     console.log('Starting new game...');
-    this.localBoard = new BoardState(config);
+    this.getLocalPlayer().board = new BoardState(config);
   }
 
   isSinglePlayer() {
-    return !this.broker;
+    return !this.gameState.isMultiplayer;
   }
 
   gameLoop(currentTimeMs) {
@@ -244,25 +255,24 @@ class Game {
       this.accumulator -= SIMULATION_TIMESTEP;
     }
 
-    if (this.ticks % DRAW_EVERY_NTH_TICK <= 1)
-      this.draw();
-    this.localBoard.soundsToPlay.forEach(s => sound.play(s));
-    this.localBoard.soundsToPlay.clear();
+    this.draw();
+    this.getLocalPlayer().board.soundsToPlay.forEach(s => sound.play(s));
+    this.getLocalPlayer().board.soundsToPlay.clear();
 
     requestAnimationFrame(this.gameLoop);
   }
 
   fixedUpdate(timestep) {
-    this.ticks++;
+    this.gameState.ticks++;
 
     this.input.update();
-    const topScreen = top(this.screenStack);
+    const topScreen = top(this.gameState.screenStack);
     if (topScreen === GAMEPLAY_SCREEN && this.input.newKeys.has(KEYS.ESCAPE)) {
       sound.play('MENU_BACK');
-      if (this.broker) {
-        this.screenStack.push({ menu: MENU_MAP[MULTIPLAYER_PAUSE_MENU], selectedIdx: 0 });
+      if (this.gameState.isMultiplayer) {
+        this.gameState.screenStack.push({ menu: MENU_MAP[MULTIPLAYER_PAUSE_MENU], selectedIdx: 0 });
       } else {
-        this.screenStack.push({ menu: MENU_MAP[PAUSE_MENU], selectedIdx: 0 });
+        this.gameState.screenStack.push({ menu: MENU_MAP[PAUSE_MENU], selectedIdx: 0 });
       }
       return;
     }
@@ -275,37 +285,41 @@ class Game {
       }
     }
 
-    if (!this.localBoard.suspended) {
-      advanceBoard(this.localBoard, this.input, timestep);
-    }
-
-    for (const { board, input, buffer } of this.remotePlayers.values()) {
-      if (!board || board.suspended) continue;
-      const currentTick = board.tick;
-      this.applyBufferToInput(buffer, input, currentTick);
-      input.update();
-      advanceBoard(board, input, timestep);
+    for (const player of this.gameState.players) {
+      if (!player.board || player.board.suspended) continue;
+      
+      if (player.isLocal) {
+        advanceBoard(player.board, this.input, timestep);
+      } else {
+        const currentTick = player.board.tick;
+        this.applyBufferToInput(player.buffer, player.input, currentTick);
+        player.input.update();
+        advanceBoard(player.board, player.input, timestep);
+      }
     }
 
     if (this.isSinglePlayer()) {
-      if (this.localBoard.lives <= 0) {
-        console.log("Game Over! Final Score:", this.localBoard.score);
-        this.screenStack.push({ menu: MENU_MAP[GAME_SUMMARY_SCREEN], selectedIdx: 0 });
-      } else if (this.localBoard.isGoalReached()) {
-        console.log("Goal Achieved! Final Score:", this.localBoard.score);
-        this.screenStack.push({ menu: MENU_MAP[GAME_SUMMARY_SCREEN], selectedIdx: 0 });
+      const localPlayer = this.getLocalPlayer();
+      if (localPlayer.board.lives <= 0) {
+        console.log("Game Over! Final Score:", localPlayer.board.score);
+        this.gameState.screenStack.push({ menu: MENU_MAP[GAME_SUMMARY_SCREEN], selectedIdx: 0 });
+      } else if (localPlayer.board.isGoalReached()) {
+        console.log("Goal Achieved! Final Score:", localPlayer.board.score);
+        this.gameState.screenStack.push({ menu: MENU_MAP[GAME_SUMMARY_SCREEN], selectedIdx: 0 });
       }
     } else {
-      if (this.localBoard.lives <= 0) {
+      const localPlayer = this.getLocalPlayer();
+      const remotePlayers = this.gameState.players.slice(1);
+      if (localPlayer.board.lives <= 0) {
         // This is a no-op in multiplayer mode. Other players will continue.
         // The renderer is responsible for showing the "Eliminated" state.
-      } else if (!this.remotePlayers.values().some(p => p.board.lives > 0)) {
+      } else if (!remotePlayers.some(p => p.board.lives > 0)) {
         console.log("You are the last player standing! You win!");
-        this.screenStack.push({ menu: MENU_MAP[MULTIPLAYER_SUMMARY_SCREEN], selectedIdx: 0 });
+        this.gameState.screenStack.push({ menu: MENU_MAP[MULTIPLAYER_SUMMARY_SCREEN], selectedIdx: 0 });
         this.broker.send('winner');
-      } else if (this.localBoard.isGoalReached()) {
-        console.log("Goal Achieved! Final Score:", this.localBoard.score);
-        this.screenStack.push({ menu: MENU_MAP[MULTIPLAYER_SUMMARY_SCREEN], selectedIdx: 0 });
+      } else if (localPlayer.board.isGoalReached()) {
+        console.log("Goal Achieved! Final Score:", localPlayer.board.score);
+        this.gameState.screenStack.push({ menu: MENU_MAP[MULTIPLAYER_SUMMARY_SCREEN], selectedIdx: 0 });
         this.broker.send('winner');
       }
     }
@@ -323,50 +337,31 @@ class Game {
     }
   }
 
-  /**
-   * Assembles a "snapshot" of the current game state and passes it to the Renderer.
-   * This is now the single point of contact between the game logic and the rendering engine.
-   */
   draw() {
-    // Assemble the snapshot of all state the renderer needs.
-    const snapshot = {
-      screenStack: this.screenStack,
-      boardStates: [{ name: this.playerName, board: this.localBoard }, ...this.remotePlayers.values()],
-      ticks: this.ticks,
-      playerName: this.playerName,
-      isMultiplayer: !!this.broker,
-      isHost: this.isSessionHost,
-      players: [
-        { id: this.playerId, name: this.playerName },
-        ...Array.from(this.remotePlayers.values(), p => ({ id: p.id, name: p.name }))
-      ],
-    };
-
-    // Pass the snapshot to the renderer.
-    this.renderer.render(snapshot);
+    this.renderer.render(this.gameState);
   }
 
   handleAction(action, payload) {
     switch (action) {
       case ACTIONS.PUSH_SCREEN:
-        this.screenStack.push({ menu: MENU_MAP[payload], selectedIdx: 0 });
+        this.gameState.screenStack.push({ menu: MENU_MAP[payload], selectedIdx: 0 });
         break;
       case ACTIONS.POP_SCREEN:
-        if (this.screenStack.length > 1) {
-          const popAction = top(this.screenStack)?.menu?.popAction;
+        if (this.gameState.screenStack.length > 1) {
+          const popAction = top(this.gameState.screenStack)?.menu?.popAction;
           if (popAction) {
             this.handleAction(popAction);
           }
-          this.screenStack.pop();
+          this.gameState.screenStack.pop();
         }
         break;
       case ACTIONS.START_GAME:
-        this.startNewGame(payload || this.localBoard.getConfig());
-        this.screenStack = [GAMEPLAY_SCREEN];
+        this.startNewGame(payload || this.getLocalPlayer().board.getConfig());
+        this.gameState.screenStack = [GAMEPLAY_SCREEN];
         break;
       case ACTIONS.QUIT_TO_MAIN_MENU:
         if (this.broker) this.exitMultiplayer();
-        this.screenStack = [{ menu: MENU_MAP[MAIN_MENU], selectedIdx: 0 }];
+        this.gameState.screenStack = [{ menu: MENU_MAP[MAIN_MENU], selectedIdx: 0 }];
         break;
       case ACTIONS.EDIT_PLAYER_NAME:
         this.promptForPlayerName();
@@ -376,34 +371,35 @@ class Game {
         break;
       case ACTIONS.JOIN_MULTIPLAYER:
         this.initMultiplayer(false);
-        this.screenStack.push({ menu: MENU_MAP[ROOM_LIST_MENU], selectedIdx: 0 });
+        this.gameState.screenStack.push({ menu: MENU_MAP[ROOM_LIST_MENU], selectedIdx: 0 });
         break;
       case ACTIONS.JOIN_ROOM:
         this.broker.send('join-room', payload, (response) => {
           if (response.error) { return console.error(response.error); }
-          this.playerId = response.playerId;
-          this.isSessionHost = (response.hostId === this.playerId);
+          this.getLocalPlayer().id = response.playerId;
+          this.getLocalPlayer().isHost = (response.hostId === this.getLocalPlayer().id);
 
           // Add players already in the room to our remote players map
           response.players.forEach(p => {
-            if (p.id !== this.playerId && !this.remotePlayers.has(p.id)) {
-              this.remotePlayers.set(p.id, {
+            if (p.id !== this.getLocalPlayer().id) {
+              this.gameState.players.push({
                 id: p.id,
                 name: p.name,
+                isLocal: false,
+                isHost: false,
                 board: null,
                 input: new InputHandler(),
                 buffer: [],
               });
             }
           });
-          this.screenStack.push({ menu: MENU_MAP[LOBBY_SCREEN], selectedIdx: 0 });
+          this.gameState.screenStack.push({ menu: MENU_MAP[LOBBY_SCREEN], selectedIdx: 0 });
         });
         break;
       case ACTIONS.LEAVE_ROOM:
         if (this.broker) {
           this.broker.send('leave-room');
-          this.remotePlayers.clear();
-          if (this.isSessionHost) {
+          if (this.getLocalPlayer().isHost) {
             // If the host leaves, we should exit multiplayer
             this.exitMultiplayer();
           }
@@ -412,8 +408,8 @@ class Game {
       case ACTIONS.RETURN_TO_LOBBY:
         if (this.broker) {
           // HACK: reconstruct the screen stack
-          const lobbyScreen = this.isSessionHost ? LOBBY_HOST_SCREEN : LOBBY_SCREEN;
-          this.screenStack = [
+          const lobbyScreen = this.getLocalPlayer().isHost ? LOBBY_HOST_SCREEN : LOBBY_SCREEN;
+          this.gameState.screenStack = [
             { menu: MENU_MAP[MAIN_MENU], selectedIdx: 0 },
             { menu: MENU_MAP[MULTIPLAYER_MENU], selectedIdx: 0 },
             { menu: MENU_MAP[lobbyScreen], selectedIdx: 0 },
@@ -421,7 +417,7 @@ class Game {
         }
         break;
       case ACTIONS.START_MULTIPLAYER_GAME:
-        if (this.isSessionHost) {
+        if (this.getLocalPlayer().isHost) {
           // Make sure the config includes a shared seed
           const seed = Date.now() % 10000;
           // We don't switch screens here; we wait for the 'start-game' broadcast

@@ -37,8 +37,9 @@ export const MULTIPLAYER_SUMMARY_SCREEN = 'multiplayerSummaryScreen';
  * @param {number} payload.x - The top-left X coordinate for the content area.
  * @param {number} payload.y - The top-left Y coordinate for the content area.
  */
-function drawLobby(ctx, { x, y, snapshot }) {
-  const { isHost, players } = snapshot;
+function drawLobby(ctx, { x, y, gameState }) {
+  const { players } = gameState;
+  const { isHost } = players[0];
   ctx.save();
   const lineHeight = 16;
   let currentY = y + lineHeight; // Start drawing below the top margin.
@@ -59,8 +60,8 @@ function drawLobby(ctx, { x, y, snapshot }) {
   ctx.restore();
 }
 
-function drawGameSummary(ctx, { x, y, snapshot }) {
-  const board = snapshot.boardStates[0].board;
+function drawGameSummary(ctx, { x, y, gameState }) {
+  const board = gameState.players[0].board;
   const won = board.isGoalReached();
 
   const summary = {

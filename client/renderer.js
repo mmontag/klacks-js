@@ -70,7 +70,7 @@ export class TextWriter {
 
 /**
  * The Renderer class is responsible for all visual output of the game.
- * It reads the game state from a "snapshot" object but never modifies it.
+ * It reads the game state from a "gameState" object but never modifies it.
  */
 export class Renderer {
   /**
@@ -91,16 +91,10 @@ export class Renderer {
   /**
    * Renders the entire game screen based on the provided state snapshot.
    * This is the only public method and acts as the main entry point for this class.
-   * @param {object} snapshot - A snapshot of the current game state.
-   * @param {Array<object>} snapshot.screenStack - Stack of active screens.
-   * @param {Array<object>} snapshot.boardStates - Array of all player boards to draw.
-   * @param {number} snapshot.ticks - The current master tick count for animations.
-   * @param {string} snapshot.playerName - The name of the local player.
-   * @param {boolean} snapshot.isHost - Whether the local player is the session host.
-   * @param {Array<object>} snapshot.players - List of all players in the session.
+   * @param {object} gameState - A snapshot of the current game state.
    */
-  render(snapshot) {
-    const { screenStack, boardStates, ticks, playerName, isMultiplayer } = snapshot;
+  render(gameState) {
+    const { screenStack, ticks, isMultiplayer } = gameState;
 
     // Clear the canvas at the start of every frame.
     this.ctx.clearRect(0, 0, this.ctx.canvas.width, this.ctx.canvas.height);
@@ -112,7 +106,7 @@ export class Renderer {
       this.ctx.fillStyle = '#000';
       this.ctx.fillRect(0, 0, this.ctx.canvas.width, this.ctx.canvas.height);
       this.drawStarfield(ticks);
-      this.drawGameplay(boardStates, playerName, wildColor, isMultiplayer);
+      this.drawGameplay(gameState, wildColor);
     } else {
       // Menu background - currently transparent
     }
@@ -120,11 +114,11 @@ export class Renderer {
     // Step 2: Draw the UI Layer (Menus) on top.
     const topScreen = top(screenStack);
     if (topScreen !== GAMEPLAY_SCREEN) {
-      this.drawMenuBox(topScreen, snapshot);
+      this.drawMenuBox(topScreen, gameState);
     }
   }
 
-  drawTombstone(snapshot) {
+  drawTombstone(gameState) {
     const ctx = this.ctx;
     const xCtr = this.xcenter;
     const yCtr = TRACK_FRONT_Y;
@@ -133,7 +127,7 @@ export class Renderer {
     ctx.save();
     {
       ctx.translate(xCtr, yCtr);
-      ctx.rotate(Math.sin(snapshot.ticks / 180));
+      ctx.rotate(Math.sin(gameState.ticks / 180));
       ctx.fillStyle = '#000';
       ctx.fillRect(-w/2, -h/2, w, h);
       ctx.fillStyle = '#fff';
@@ -144,26 +138,25 @@ export class Renderer {
     ctx.restore();
   }
 
-  drawGameplay(snapshot) {
-    const { boardStates, playerName: localPlayerName, isMultiplayer } = snapshot;
-    const boards = boardStates || [];
+  drawGameplay(gameState, wildColor) {
+    const { players, isMultiplayer } = gameState;
     let xPos = [0]; // Default position for single player.
     // Adjust x-positions for multiplayer layouts.
-    if (boards.length === 2) xPos = [-100, 100];
-    if (boards.length === 3) xPos = [0, -180, 180];
+    if (players.length === 2) xPos = [-100, 100];
+    if (players.length === 3) xPos = [0, -180, 180];
 
-    boards.forEach(({ name, board }, i) => {
-      if (!board) return; // Don't draw if a remote player's board hasn't been initialized.
+    players.forEach((player, i) => {
+      if (!player.board) return; // Don't draw if a remote player's board hasn't been initialized.
       this.ctx.save();
       this.ctx.translate(xPos[i], 0);
       this.drawTrack();
       this.drawBin();
-      this.drawTilesOnTrack(board, wildColor);
-      this.drawTilesInBin(board, wildColor);
-      this.drawHUD(board, name, name === localPlayerName);
-      this.drawPaddleAndTiles(board, wildColor);
-      if (isMultiplayer && board.lives <= 0) {
-        this.drawTombstone(snapshot);
+      this.drawTilesOnTrack(player.board, wildColor);
+      this.drawTilesInBin(player.board, wildColor);
+      this.drawHUD(player.board, player.name, player.isLocal);
+      this.drawPaddleAndTiles(player.board, wildColor);
+      if (isMultiplayer && player.board.lives <= 0) {
+        this.drawTombstone(gameState);
       }
       this.ctx.restore();
     });
@@ -172,8 +165,8 @@ export class Renderer {
   /**
    * Draws a generic menu box with a title, options, and optional custom content.
    */
-  drawMenuBox(menuState, snapshot) {
-    const { ticks } = snapshot;
+  drawMenuBox(menuState, gameState) {
+    const { ticks } = gameState;
     const { menu, selectedIdx } = menuState;
     const canvas = this.ctx.canvas;
     const lineHeight = 12, menuMargin = 24;
@@ -225,7 +218,7 @@ export class Renderer {
       const contentY = menuTop + menuMargin;
       if (content.renderFn) {
         // For complex content, call a dedicated render function.
-        content.renderFn(this.ctx, { x: contentX, y: contentY, snapshot });
+        content.renderFn(this.ctx, { x: contentX, y: contentY, gameState });
       } else if (content.text) {
         // For simple text, use a TextWriter.
         const text = typeof content.text === 'function' ? content.text(ticks) : content.text;
