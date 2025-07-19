@@ -14,15 +14,17 @@
           align-items: center;
           height: 100vh;
           margin: 0;
-          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       }
       canvas {
           border: 2px solid #555;
           /*image-rendering: pixelated;*/
           /*image-rendering: -moz-crisp-edges;*/
           /*image-rendering: crisp-edges;*/
-          background-image: url('./images/tribal.png');
+          background-image: url('/images/tribal.png');
           background-size: cover;
+          animation: slide-bg 60s linear infinite;
+          background-repeat: repeat;
       }
       h1 {
           color: #eee;
@@ -33,11 +35,22 @@
           margin-top: 1rem;
           text-align: center;
       }
+      @keyframes slide-bg {
+          0% {
+              background-position: 0 0;
+          }
+          100% {
+              background-position: 512px 512px;
+          }
+      }
       /*canvas {*/
       /*    width: 480px;*/
       /*    height: 576px;*/
       /*}*/
   </style>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat&display=swap" rel="stylesheet">
 </head>
 <body>
 <canvas id="game-canvas" width="512" height="288"></canvas>
