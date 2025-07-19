@@ -14,14 +14,19 @@ const io = new Server(server, {
 const PORT = 3206;
 
 // --- Data Structures ---
-const rooms = {}; // { roomId: { id, name, players: [ { id, name }, ... ] } }
+// { roomId: { id, name, config: { seed: 123 }, players: [ { id, name }, ... ] } }
+const rooms = {};
+
 
 function getRoomListPayload() {
-  return Object.values(rooms).map(room => ({
-    id: room.id,
-    name: room.name,
-    playerCount: room.players.length,
-  }));
+  return Object.values(rooms)
+    // The presence of config indicates that a game is in progress.
+    .filter(room => room.config === null)
+    .map(room => ({
+      id: room.id,
+      name: room.name,
+      playerCount: room.players.length,
+    }));
 }
 
 // --- Socket.IO Event Handlers ---
@@ -32,7 +37,6 @@ io.on('connection', (socket) => {
   const playerName = randomNames[Math.floor(Math.random() * randomNames.length)];
 
   const playerId = `p${socket.id.slice(0, 4)}`;
-  console.log(`A user connected: ${playerId}`);
 
   // We store player info directly on the socket object for convenience
   socket.playerId = playerId;
@@ -43,6 +47,7 @@ io.on('connection', (socket) => {
 
   socket.on('player-info', ({ playerName }) => {
     socket.playerName = playerName;
+    console.log(`A user connected: ${playerName}`);
   });
 
   // --- Room Management Events ---
@@ -54,6 +59,7 @@ io.on('connection', (socket) => {
       name: `${socket.playerName}'s Game`,
       players: [],
       host: playerId,
+      config: null,
     };
     console.log(`Room created: ${rooms[roomId].name} by ${playerId}`);
     // Automatically have the creator join the room
@@ -81,8 +87,11 @@ io.on('connection', (socket) => {
   // Listen for the host starting the game
   socket.on('start-game', (data) => {
     if (socket.roomId && rooms[socket.roomId]) {
+      rooms[socket.roomId].config = data.config; // Store game config
       // Broadcast to everyone in the room (including the host)
       io.to(socket.roomId).emit('start-game', data);
+      // Broadcast updated room list - room can't be joined once game starts
+      io.emit('room-list', getRoomListPayload());
     }
   });
 
@@ -97,6 +106,19 @@ io.on('connection', (socket) => {
     }
   });
 
+  socket.on('winner', (data) => {
+    if (socket.roomId && rooms[socket.roomId]) {
+      rooms[socket.roomId].config = null; // Clear config to allow rejoining
+
+      io.emit('room-list', getRoomListPayload()); // Update room list
+
+      // Broadcast the winner to everyone else in the room
+      io.to(socket.roomId).emit('winner', {
+        playerId: socket.playerId,
+        playerName: socket.playerName,
+      });
+    }
+  });
 
   // --- Disconnection Handling ---
   socket.on('disconnect', () => {
