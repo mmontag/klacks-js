@@ -10,6 +10,7 @@ export const ACTIONS = {
   JOIN_MULTIPLAYER: 'joinMultiplayer',
   JOIN_ROOM: 'joinRoom',
   LEAVE_ROOM: 'leaveRoom',
+  RETURN_TO_LOBBY: 'returnToLobby',
   EXIT_MULTIPLAYER: 'exitMultiplayer',
   START_MULTIPLAYER_GAME: 'startMultiplayerGame',
   EDIT_PLAYER_NAME: 'editPlayerName',
@@ -25,8 +26,8 @@ export const ROOM_LIST_MENU = 'roomListMenu';
 export const LOBBY_SCREEN = 'lobbyScreen';
 export const LOBBY_HOST_SCREEN = 'lobbyHostScreen';
 export const MULTIPLAYER_PAUSE_MENU = 'multiplayerPauseMenu';
-export const GAME_OVER_SCREEN = 'gameOverScreen';
 export const GAME_SUMMARY_SCREEN = 'gameSummaryScreen';
+export const MULTIPLAYER_SUMMARY_SCREEN = 'multiplayerSummaryScreen';
 
 /**
  * A custom render function for the multiplayer lobby screen.
@@ -35,10 +36,9 @@ export const GAME_SUMMARY_SCREEN = 'gameSummaryScreen';
  * @param {object} payload - Data passed from the renderer.
  * @param {number} payload.x - The top-left X coordinate for the content area.
  * @param {number} payload.y - The top-left Y coordinate for the content area.
- * @param {boolean} payload.isHost - Whether the local player is the host.
- * @param {Array<object>} payload.players - The list of players in the lobby.
  */
-function drawLobby(ctx, { x, y, isHost, players }) {
+function drawLobby(ctx, { x, y, snapshot }) {
+  const { isHost, players } = snapshot;
   ctx.save();
   const lineHeight = 16;
   let currentY = y + lineHeight; // Start drawing below the top margin.
@@ -59,10 +59,21 @@ function drawLobby(ctx, { x, y, isHost, players }) {
   ctx.restore();
 }
 
-function drawGameSummary(ctx, { x, y, contentData }) {
-  const { summary } = contentData;
+function drawGameSummary(ctx, { x, y, snapshot }) {
+  const board = snapshot.boardStates[0].board;
+  const won = board.isGoalReached();
+
+  const summary = {
+    'Time:          ': (board.tick / 120).toFixed(1) + 's',
+    'Tiles:         ': board.tiles,
+    'Vert/Horz/Diag:': board.linesV+'/'+board.linesH+'/'+board.linesD,
+    'Total Klaxes:  ': board.linesV + board.linesH + board.linesD,
+    'Final Score:   ': board.score,
+  };
+
   ctx.save();
   const writer = new TextWriter(ctx, x, y);
+  if (won) writer.write('Goal Reached!');
   Object.entries(summary).forEach(([key, value]) => {
     writer.write(`${key} ${value}`);
   });
@@ -94,7 +105,7 @@ const gameSelectMenu = {
   title: 'Select Mode',
   options: [
     {
-      label: '100 Tiles',
+      label: '100 Tiles (Experts ONLY)',
       action: ACTIONS.START_GAME,
       payload: {
         goalType: GOALS.TILES,
@@ -103,12 +114,21 @@ const gameSelectMenu = {
       },
     },
     {
-      label: '1000 Points',
+      label: '1000 Points (Easy Street)',
       action: ACTIONS.START_GAME,
       payload: {
         goalType: GOALS.POINTS,
         goalTarget: 1000,
         lives: 5,
+      },
+    },
+    {
+      label: '100000 Points Sudden Death (One Life)',
+      action: ACTIONS.START_GAME,
+      payload: {
+        goalType: GOALS.POINTS,
+        goalTarget: 100000,
+        lives: 1,
       },
     },
     {
@@ -228,23 +248,6 @@ const multiplayerPauseMenu = {
   ],
 };
 
-const gameOverScreen = {
-  title: 'Game Over',
-  content: {
-    text: 'You have lost the game.',
-  },
-  options: [
-    {
-      label: 'Retry',
-      action: ACTIONS.START_GAME,
-    },
-    {
-      label: 'Quit to Main Menu',
-      action: ACTIONS.QUIT_TO_MAIN_MENU,
-    }
-  ]
-}
-
 const gameSummaryScreen = {
   title: 'Game Summary',
   content: {
@@ -263,6 +266,24 @@ const gameSummaryScreen = {
   ]
 }
 
+const multiplayerSummaryScreen = {
+  title: 'Game Summary',
+  content: {
+    renderFn: drawGameSummary,
+    height: 80,
+  },
+  options: [
+    {
+      label: 'Return to Lobby',
+      action: ACTIONS.RETURN_TO_LOBBY,
+    },
+    {
+      label: 'Quit to Main Menu',
+      action: ACTIONS.QUIT_TO_MAIN_MENU,
+    }
+  ]
+}
+
 export const MENU_MAP = {
   [MAIN_MENU]: mainMenu,
   [PAUSE_MENU]: pauseMenu,
@@ -273,6 +294,6 @@ export const MENU_MAP = {
   [LOBBY_SCREEN]: lobbyScreen,
   [LOBBY_HOST_SCREEN]: lobbyHostScreen,
   [ROOM_LIST_MENU]: roomListMenu,
-  [GAME_OVER_SCREEN]: gameOverScreen,
   [GAME_SUMMARY_SCREEN]: gameSummaryScreen,
+  [MULTIPLAYER_SUMMARY_SCREEN]: multiplayerSummaryScreen,
 };
