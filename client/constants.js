@@ -1,16 +1,15 @@
+export const N_INITIAL_LIVES = 5;
+export const N_LANES = 5;
+export const N_COLORS = 10; // 0-10, 11 colors including wild
+export const N_COLORS_DEFAULT = 6;
+export const WILD_COLOR = N_COLORS_DEFAULT; // Last color is wild
 export const ATTR_MARKED = 0x10;
 export const FRETS_PER_SECOND = 4;
-export const EVERY_NTH_FRAME = 1;
-export const N_COLORS_DEFAULT = 6; // Debug mode, only 2 colors
-export const N_INITIAL_LIVES = 100; // Debug mode, start with 100 lives
-export const WILD_COLOR = N_COLORS_DEFAULT; // Last color is wild
 export const BIN_HEIGHT = 5;
 export const PADDLE_STACK_HEIGHT = 5;
-export const N_COLORS = 10; // 0-10, 11 colors including wild
 export const TILE_BASE_WIDTH = 32;
 export const TILE_BASE_HEIGHT = 12;
 export const TILE_STACK_OFFSET = 9;
-export const N_LANES = 5;
 export const TRACK_DEPTH = 20;
 export const TRACK_BACK_WIDTH = 64;
 export const TRACK_FRONT_WIDTH = 136;
@@ -26,6 +25,11 @@ export const PADDLE_WIDTH = TILE_WIDTH;
 export const TOSS_DEPTH = 8;
 export const LINE_CLEAR_FREEZE_DURATION = 1.0; // Seconds
 export const LINE_CLEAR_FLICKER = 0x08; // On 8 ticks, off 8 ticks
+export const SIMULATION_HZ = 120; // Simulation ticks per second
+export const DRAW_EVERY_NTH_TICK = 1;
+export const SIMULATION_TIMESTEP = 1 / SIMULATION_HZ; // Seconds
+export const KEY_REPEAT_DELAY = .25; // Seconds
+
 export const GOALS = {
   MARATHON: 'Marathon',
   SECONDS: 'Seconds',
@@ -36,6 +40,3 @@ export const GOALS = {
   HORIZONTALS: 'Horizontals',
 };
 
-export const SIMULATION_HZ = 120; // Simulation ticks per second
-export const SIMULATION_TIMESTEP = 1/SIMULATION_HZ; // Seconds
-export const KEY_REPEAT_DELAY = .25; // Seconds
