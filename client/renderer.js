@@ -100,7 +100,7 @@ export class Renderer {
    * @param {Array<object>} snapshot.players - List of all players in the session.
    */
   render(snapshot) {
-    const { screenStack, boardStates, ticks, playerName, isHost, players } = snapshot;
+    const { screenStack, boardStates, ticks, playerName, isMultiplayer } = snapshot;
 
     // Clear the canvas at the start of every frame.
     this.ctx.clearRect(0, 0, this.ctx.canvas.width, this.ctx.canvas.height);
@@ -112,7 +112,7 @@ export class Renderer {
       this.ctx.fillStyle = '#000';
       this.ctx.fillRect(0, 0, this.ctx.canvas.width, this.ctx.canvas.height);
       this.drawStarfield(ticks);
-      this.drawGameplay(boardStates, playerName, wildColor);
+      this.drawGameplay(boardStates, playerName, wildColor, isMultiplayer);
     } else {
       // Menu background - currently transparent
     }
@@ -120,11 +120,32 @@ export class Renderer {
     // Step 2: Draw the UI Layer (Menus) on top.
     const topScreen = top(screenStack);
     if (topScreen !== GAMEPLAY_SCREEN) {
-      this.drawMenuBox(topScreen, ticks, isHost, players);
+      this.drawMenuBox(topScreen, snapshot);
     }
   }
 
-  drawGameplay(boardStates, localPlayerName, wildColor) {
+  drawTombstone(snapshot) {
+    const ctx = this.ctx;
+    const xCtr = this.xcenter;
+    const yCtr = TRACK_FRONT_Y;
+    const w = TRACK_FRONT_WIDTH - 20;
+    const h = 32;
+    ctx.save();
+    {
+      ctx.translate(xCtr, yCtr);
+      ctx.rotate(Math.sin(snapshot.ticks / 180));
+      ctx.fillStyle = '#000';
+      ctx.fillRect(-w/2, -h/2, w, h);
+      ctx.fillStyle = '#fff';
+      ctx.font = '16px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('Out.ᐟ', 0, 6);
+      }
+    ctx.restore();
+  }
+
+  drawGameplay(snapshot) {
+    const { boardStates, playerName: localPlayerName, isMultiplayer } = snapshot;
     const boards = boardStates || [];
     let xPos = [0]; // Default position for single player.
     // Adjust x-positions for multiplayer layouts.
@@ -141,6 +162,9 @@ export class Renderer {
       this.drawTilesInBin(board, wildColor);
       this.drawHUD(board, name, name === localPlayerName);
       this.drawPaddleAndTiles(board, wildColor);
+      if (isMultiplayer && board.lives <= 0) {
+        this.drawTombstone(snapshot);
+      }
       this.ctx.restore();
     });
   }
@@ -148,8 +172,9 @@ export class Renderer {
   /**
    * Draws a generic menu box with a title, options, and optional custom content.
    */
-  drawMenuBox(menuState, ticks, isHost, players) {
-    const { menu, selectedIdx, contentData } = menuState;
+  drawMenuBox(menuState, snapshot) {
+    const { ticks } = snapshot;
+    const { menu, selectedIdx } = menuState;
     const canvas = this.ctx.canvas;
     const lineHeight = 12, menuMargin = 24;
 
@@ -183,7 +208,7 @@ export class Renderer {
     this.ctx.fillRect(menuLeft, menuTop, menuWidth, menuHeight);
 
     // Draw decorations and title.
-    this.ctx.font = '22px Avenir';
+    this.ctx.font = '22px Montserrat, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
     const menuTitleWidth = this.ctx.measureText(menu.title).width;
     this.ctx.fillStyle = '#000c';
     this.ctx.fillRect(menuLeft, menuTop - 30, menuTitleWidth + 8, 30);
@@ -200,7 +225,7 @@ export class Renderer {
       const contentY = menuTop + menuMargin;
       if (content.renderFn) {
         // For complex content, call a dedicated render function.
-        content.renderFn(this.ctx, { x: contentX, y: contentY, isHost, players, contentData });
+        content.renderFn(this.ctx, { x: contentX, y: contentY, snapshot });
       } else if (content.text) {
         // For simple text, use a TextWriter.
         const text = typeof content.text === 'function' ? content.text(ticks) : content.text;
@@ -241,7 +266,7 @@ export class Renderer {
     }
 
     const tileColors = [
-      [0, 0, 0], [3, 0, 0], [3, 2, 0], [3, 3, 0], [0, 3, 0], [0, 1, 3],
+      [0, 0, 0], [3, 0, 0], [3, 1.67, 0], [3, 3, 0], [0, 2.67, 0.5], [0, 1, 3],
       [2, 0, 3], [0, 3, 3], [3, 3, 3], [0, 2, 0], [2, 2, 2],
     ];
     const tileBlacklevel = [0, 0, 0, 0, 102];
