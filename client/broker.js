@@ -1,4 +1,7 @@
 import { io } from 'socket.io-client';
+const SOCKET_IO_SERVER = import.meta.env.DEV
+  ? 'http://localhost:3206'
+  : 'https://gifx.co';
 
 class Broker {
   send(data) {}
@@ -12,7 +15,7 @@ export class NetBroker extends Broker {
      * The Socket.IO client instance.
      * @type {import("socket.io-client").Socket}
      */
-    this.socket = io('http://localhost:3206');
+    this.socket = io(SOCKET_IO_SERVER);
     window.socket = this.socket; // For debugging in browser console
 
     this.socket.on('connect', () => {
