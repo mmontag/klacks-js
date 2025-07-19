@@ -86,6 +86,7 @@ export class BoardState {
     this.goalCount = 0;
     this.chain = 0;
     this.score = 0;
+    this.tiles = 0;
     this.linesH = 0;
     this.linesV = 0;
     this.linesD = 0;
@@ -158,6 +159,7 @@ function tryCatching(state) {
 
   addPoints(state, 5);
   if (state.goalType === GOALS.TILES) state.goalCount++;
+  state.tiles++;
   state.soundsToPlay.add('CATCH');
   return true;
 }
@@ -167,6 +169,7 @@ function tilesForwardBy1(state) {
     if (!tryCatching(state)) {
       state.lives--;
       state.soundsToPlay.add('MISS');
+      if (state.lives <= 0) state.suspended = true;
     }
   }
 
