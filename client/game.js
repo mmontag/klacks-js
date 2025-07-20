@@ -6,28 +6,25 @@
 
 import {
   ACTIONS,
-  MENU_MAP,
-  MAIN_MENU,
-  PAUSE_MENU,
+  GAME_SUMMARY_SCREEN,
   GAMEPLAY_SCREEN,
   LOBBY_HOST_SCREEN,
   LOBBY_SCREEN,
-  ROOM_LIST_MENU,
-  MULTIPLAYER_PAUSE_MENU,
-  GAME_SUMMARY_SCREEN,
-  MULTIPLAYER_SUMMARY_SCREEN,
+  MAIN_MENU,
+  MENU_MAP,
   MULTIPLAYER_MENU,
+  MULTIPLAYER_PAUSE_MENU,
+  MULTIPLAYER_SUMMARY_SCREEN,
+  PAUSE_MENU,
+  ROOM_LIST_MENU,
 } from './ui.js';
-import { BoardState, advanceBoard } from './simulator.js';
-import {
-  DRAW_EVERY_NTH_TICK,
-  SIMULATION_TIMESTEP,
-} from './constants.js';
+import { advanceBoard, BoardState } from './simulator.js';
+import { SIMULATION_TIMESTEP } from './constants.js';
 import { NetBroker } from './broker.js';
 import { Renderer } from './renderer.js';
 import sound from './audio.js';
 import { InputHandler, KEY_MAP, KEYS } from './input.js';
-import { top } from './utils.js';
+import { assert, top } from './utils.js';
 
 
 const myStorage = sessionStorage;
@@ -154,7 +151,7 @@ class Game {
           return;
         }
         this.getLocalPlayer().id = response.playerId;
-        this.state.screenStack.push({ menu: MENU_MAP[LOBBY_HOST_SCREEN], selectedIdx: 0 });
+        this.pushScreen(LOBBY_HOST_SCREEN);
       });
     }
 
@@ -227,7 +224,7 @@ class Game {
 
     socket.on('winner', (data) => {
       console.log(`${data.playerName} has won the match.`);
-      this.state.screenStack.push({ menu: MENU_MAP[MULTIPLAYER_SUMMARY_SCREEN], selectedIdx: 0 });
+      this.pushScreen(MULTIPLAYER_SUMMARY_SCREEN);
     });
   }
 
@@ -239,10 +236,6 @@ class Game {
   startNewGame(config = {}) {
     console.log('Starting new game...');
     this.getLocalPlayer().board = new BoardState(config);
-  }
-
-  isSinglePlayer() {
-    return !this.state.isMultiplayer;
   }
 
   gameLoop(currentTimeMs) {
@@ -270,9 +263,9 @@ class Game {
     if (topScreen === GAMEPLAY_SCREEN && this.input.newKeys.has(KEYS.ESCAPE)) {
       sound.play('MENU_BACK');
       if (this.state.isMultiplayer) {
-        this.state.screenStack.push({ menu: MENU_MAP[MULTIPLAYER_PAUSE_MENU], selectedIdx: 0 });
+        this.pushScreen(MULTIPLAYER_PAUSE_MENU);
       } else {
-        this.state.screenStack.push({ menu: MENU_MAP[PAUSE_MENU], selectedIdx: 0 });
+        this.pushScreen(PAUSE_MENU);
       }
       return;
     }
@@ -291,23 +284,13 @@ class Game {
       if (player.isLocal) {
         advanceBoard(player.board, this.input, timestep);
       } else {
-        const currentTick = player.board.tick;
-        this.applyBufferToInput(player.buffer, player.input, currentTick);
+        this.applyBufferToInput(player.buffer, player.input, player.board.tick);
         player.input.update();
         advanceBoard(player.board, player.input, timestep);
       }
     }
 
-    if (this.isSinglePlayer()) {
-      const localPlayer = this.getLocalPlayer();
-      if (localPlayer.board.lives <= 0) {
-        console.log("Game Over! Final Score:", localPlayer.board.score);
-        this.state.screenStack.push({ menu: MENU_MAP[GAME_SUMMARY_SCREEN], selectedIdx: 0 });
-      } else if (localPlayer.board.isGoalReached()) {
-        console.log("Goal Achieved! Final Score:", localPlayer.board.score);
-        this.state.screenStack.push({ menu: MENU_MAP[GAME_SUMMARY_SCREEN], selectedIdx: 0 });
-      }
-    } else {
+    if (this.state.isMultiplayer) {
       const localPlayer = this.getLocalPlayer();
       const remotePlayers = this.state.players.slice(1);
       if (localPlayer.board.lives <= 0) {
@@ -315,12 +298,21 @@ class Game {
         // The renderer is responsible for showing the "Eliminated" state.
       } else if (!remotePlayers.some(p => p.board.lives > 0)) {
         console.log("You are the last player standing! You win!");
-        this.state.screenStack.push({ menu: MENU_MAP[MULTIPLAYER_SUMMARY_SCREEN], selectedIdx: 0 });
+        this.pushScreen(MULTIPLAYER_SUMMARY_SCREEN);
         this.broker.send('winner');
       } else if (localPlayer.board.isGoalReached()) {
         console.log("Goal Achieved! Final Score:", localPlayer.board.score);
-        this.state.screenStack.push({ menu: MENU_MAP[MULTIPLAYER_SUMMARY_SCREEN], selectedIdx: 0 });
+        this.pushScreen(MULTIPLAYER_SUMMARY_SCREEN);
         this.broker.send('winner');
+      }
+    } else {
+      const localPlayer = this.getLocalPlayer();
+      if (localPlayer.board.lives <= 0) {
+        console.log("Game Over! Final Score:", localPlayer.board.score);
+        this.pushScreen(GAME_SUMMARY_SCREEN);
+      } else if (localPlayer.board.isGoalReached()) {
+        console.log("Goal Achieved! Final Score:", localPlayer.board.score);
+        this.pushScreen(GAME_SUMMARY_SCREEN);
       }
     }
   }
@@ -336,11 +328,16 @@ class Game {
       }
     }
   }
+  
+  pushScreen(menuName, selectedIdx = 0) {
+    assert(MENU_MAP[menuName], `Invalid menu name: ${menuName}`);
+    this.state.screenStack.push({ menu: MENU_MAP[menuName], selectedIdx });
+  }
 
   handleAction(action, payload) {
     switch (action) {
       case ACTIONS.PUSH_SCREEN:
-        this.state.screenStack.push({ menu: MENU_MAP[payload], selectedIdx: 0 });
+        this.pushScreen(payload);
         break;
       case ACTIONS.POP_SCREEN:
         if (this.state.screenStack.length > 1) {
@@ -367,7 +364,7 @@ class Game {
         break;
       case ACTIONS.JOIN_MULTIPLAYER:
         this.initMultiplayer(false);
-        this.state.screenStack.push({ menu: MENU_MAP[ROOM_LIST_MENU], selectedIdx: 0 });
+        this.pushScreen(ROOM_LIST_MENU);
         break;
       case ACTIONS.JOIN_ROOM:
         this.broker.send('join-room', payload, (response) => {
@@ -389,7 +386,7 @@ class Game {
               });
             }
           });
-          this.state.screenStack.push({ menu: MENU_MAP[LOBBY_SCREEN], selectedIdx: 0 });
+          this.pushScreen(LOBBY_SCREEN);
         });
         break;
       case ACTIONS.LEAVE_ROOM:

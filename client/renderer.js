@@ -154,7 +154,7 @@ export class Renderer {
         this.drawBin();
         this.drawTilesOnTrack(player.board, wildColor);
         this.drawTilesInBin(player.board, wildColor);
-        this.drawHUD(player.board, player.name, player.isLocal);
+        this.drawHUD(player.board, player.name, player.isLocal, isMultiplayer);
         this.drawPaddleAndTiles(player.board, wildColor);
         if (isMultiplayer && player.board.lives <= 0) {
           this.drawTombstone(gameState);
@@ -440,13 +440,13 @@ export class Renderer {
     }
   }
 
-  drawHUD(state, playerName, isLocal) {
+  drawHUD(state, playerName, isLocal, isMultiplayer) {
     this.ctx.font = '10px monospace';
     this.ctx.textAlign = 'left';
 
     const writer = new TextWriter(this.ctx, 180, 11);
 
-    if (playerName) {
+    if (playerName && isMultiplayer) {
       this.ctx.fillStyle = '#f0a020';
       writer.writeLine(`${playerName} ${isLocal ? '(you)' : ''}`);
     }
