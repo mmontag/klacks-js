@@ -74,9 +74,9 @@ function drawGameSummary(ctx, { x, y, gameState }) {
 
   ctx.save();
   const writer = new TextWriter(ctx, x, y);
-  if (won) writer.write('Goal Reached!');
+  if (won) writer.writeLine('Goal Reached!');
   Object.entries(summary).forEach(([key, value]) => {
-    writer.write(`${key} ${value}`);
+    writer.writeLine(`${key} ${value}`);
   });
   ctx.restore();
 }

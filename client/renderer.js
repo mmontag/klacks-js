@@ -58,7 +58,7 @@ export class TextWriter {
    * Automatically handles multi-line strings by splitting on newline characters.
    * @param {string} text The text to draw.
    */
-  write(text) {
+  writeLine(text) {
     const lines = String(text).split('\n');
     for (const line of lines) {
       this.ctx.fillText(line, this.x, this.y);
@@ -94,7 +94,7 @@ export class Renderer {
    * @param {object} gameState - A snapshot of the current game state.
    */
   render(gameState) {
-    const { screenStack, ticks, isMultiplayer } = gameState;
+    const { screenStack, ticks } = gameState;
 
     // Clear the canvas at the start of every frame.
     this.ctx.clearRect(0, 0, this.ctx.canvas.width, this.ctx.canvas.height);
@@ -129,12 +129,12 @@ export class Renderer {
       ctx.translate(xCtr, yCtr);
       ctx.rotate(Math.sin(gameState.ticks / 180));
       ctx.fillStyle = '#000';
-      ctx.fillRect(-w/2, -h/2, w, h);
+      ctx.fillRect(-w / 2, -h / 2, w, h);
       ctx.fillStyle = '#fff';
       ctx.font = '16px monospace';
       ctx.textAlign = 'center';
       ctx.fillText('Out.ᐟ', 0, 6);
-      }
+    }
     ctx.restore();
   }
 
@@ -148,15 +148,17 @@ export class Renderer {
     players.forEach((player, i) => {
       if (!player.board) return; // Don't draw if a remote player's board hasn't been initialized.
       this.ctx.save();
-      this.ctx.translate(xPos[i], 0);
-      this.drawTrack();
-      this.drawBin();
-      this.drawTilesOnTrack(player.board, wildColor);
-      this.drawTilesInBin(player.board, wildColor);
-      this.drawHUD(player.board, player.name, player.isLocal);
-      this.drawPaddleAndTiles(player.board, wildColor);
-      if (isMultiplayer && player.board.lives <= 0) {
-        this.drawTombstone(gameState);
+      {
+        this.ctx.translate(xPos[i], 0);
+        this.drawTrack();
+        this.drawBin();
+        this.drawTilesOnTrack(player.board, wildColor);
+        this.drawTilesInBin(player.board, wildColor);
+        this.drawHUD(player.board, player.name, player.isLocal);
+        this.drawPaddleAndTiles(player.board, wildColor);
+        if (isMultiplayer && player.board.lives <= 0) {
+          this.drawTombstone(gameState);
+        }
       }
       this.ctx.restore();
     });
@@ -223,7 +225,7 @@ export class Renderer {
         // For simple text, use a TextWriter.
         const text = typeof content.text === 'function' ? content.text(ticks) : content.text;
         const writer = new TextWriter(this.ctx, contentX, contentY, lineHeight);
-        writer.write(text);
+        writer.writeLine(text);
       }
     }
 
@@ -240,7 +242,7 @@ export class Renderer {
         this.ctx.fill();
         this.ctx.fillStyle = '#fff';
       }
-      optionsWriter.write(option.label);
+      optionsWriter.writeLine(option.label);
     });
   }
 
@@ -286,8 +288,10 @@ export class Renderer {
       ctx.fillStyle = palette[4];
       ctx.fillRect(0, diff, width, TILE_STACK_OFFSET);
       const topFace = new Path2D();
-      topFace.moveTo(0, diff); topFace.lineTo(width, diff);
-      topFace.lineTo(width - diff, 0); topFace.lineTo(diff, 0);
+      topFace.moveTo(0, diff);
+      topFace.lineTo(width, diff);
+      topFace.lineTo(width - diff, 0);
+      topFace.lineTo(diff, 0);
       topFace.closePath();
       ctx.fillStyle = palette[2];
       ctx.fill(topFace);
@@ -303,8 +307,10 @@ export class Renderer {
 
     this.ctx.fillStyle = PALETTES.track[5][3];
     const trackSurface = new Path2D();
-    trackSurface.moveTo(xBotLeft, yBase); trackSurface.lineTo(xBotRight, yBase);
-    trackSurface.lineTo(xTopRight, yTop); trackSurface.lineTo(xTopLeft, yTop);
+    trackSurface.moveTo(xBotLeft, yBase);
+    trackSurface.lineTo(xBotRight, yBase);
+    trackSurface.lineTo(xTopRight, yTop);
+    trackSurface.lineTo(xTopLeft, yTop);
     trackSurface.closePath();
     this.ctx.fill(trackSurface);
 
@@ -328,9 +334,11 @@ export class Renderer {
     for (let x = 1; x < N_LANES; ++x) {
       const laneX1 = lerp(xBotLeft, xBotRight, x / N_LANES);
       const laneX2 = lerp(xTopLeft, xTopRight, x / N_LANES);
-      this.ctx.moveTo(laneX1, yBase); this.ctx.lineTo(laneX2, yTop);
+      this.ctx.moveTo(laneX1, yBase);
+      this.ctx.lineTo(laneX2, yTop);
     }
-    this.ctx.stroke(); this.ctx.closePath();
+    this.ctx.stroke();
+    this.ctx.closePath();
   }
 
   drawBin() {
@@ -360,8 +368,10 @@ export class Renderer {
     const numTilesOnPaddle = countTilesOnPaddle(state);
     const paddleY = TRACK_FRONT_Y + TRACK_FRONT_HEIGHT + TILE_STACK_OFFSET * numTilesOnPaddle;
 
-    ctx.fillStyle = '#cccccc'; ctx.fillRect(paddleX, paddleY, PADDLE_WIDTH, PADDLE_HEIGHT);
-    ctx.fillStyle = '#999999'; ctx.fillRect(paddleX, paddleY + PADDLE_HEIGHT - 3, PADDLE_WIDTH, 3);
+    ctx.fillStyle = '#cccccc';
+    ctx.fillRect(paddleX, paddleY, PADDLE_WIDTH, PADDLE_HEIGHT);
+    ctx.fillStyle = '#999999';
+    ctx.fillRect(paddleX, paddleY + PADDLE_HEIGHT - 3, PADDLE_WIDTH, 3);
 
     let tileY = paddleY - TILE_BASE_HEIGHT;
     for (let y = numTilesOnPaddle - 1; y >= 0; y--) {
@@ -438,17 +448,17 @@ export class Renderer {
 
     if (playerName) {
       this.ctx.fillStyle = '#f0a020';
-      writer.write(`${playerName} ${isLocal ? '(you)' : ''}`);
+      writer.writeLine(`${playerName} ${isLocal ? '(you)' : ''}`);
     }
 
     this.ctx.fillStyle = '#ffffff';
-    writer.write(`Score: ${state.score}`);
-    writer.write(`Lives: ${state.lives}`);
-    writer.write(`Chain: ${state.chain}`);
+    writer.writeLine(`Score: ${state.score}`);
+    writer.writeLine(`Lives: ${state.lives}`);
+    writer.writeLine(`Chain: ${state.chain}`);
 
     if (state.goalType !== GOALS.MARATHON) {
       const remaining = Math.max(0, state.goalTarget - state.goalCount);
-      writer.write(`${remaining} ${state.goalType} to go`);
+      writer.writeLine(`${remaining} ${state.goalType} to go`);
     }
 
     if (state.lineClearFreezeTime) {
