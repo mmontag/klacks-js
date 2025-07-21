@@ -10,15 +10,15 @@ export const PADDLE_STACK_HEIGHT = 5;
 export const TILE_BASE_WIDTH = 32;
 export const TILE_BASE_HEIGHT = 12;
 export const TILE_STACK_OFFSET = 8;
-export const TRACK_DEPTH = 20;
+export const TRACK_DEPTH = 16;
 export const TRACK_BACK_WIDTH = 64;
-export const TRACK_FRONT_WIDTH = 136;
+export const TRACK_FRONT_WIDTH = 130;
 export const TRACK_FRONT_HEIGHT = 8;
 export const TRACK_HEIGHT = 80;
 export const TRACK_FRONT_Y = 144;
 export const TILE_WIDTH = TRACK_FRONT_WIDTH / N_LANES;
 export const BIN_TOTAL_HT = 96;
-export const BIN_WIDTH = TRACK_FRONT_WIDTH;
+export const BIN_WIDTH = 140;
 export const LIP_OFFSET = 12;
 export const PADDLE_HEIGHT = 10;
 export const PADDLE_WIDTH = TILE_WIDTH;
@@ -39,4 +39,3 @@ export const GOALS = {
   POINTS: 'Points',
   HORIZONTALS: 'Horizontals',
 };
-

@@ -32,7 +32,7 @@ import { makecol, lerp, top, outsideIn } from './utils.js';
 // These are kept module-scoped as they are stateless and only initialized once.
 const PALETTES = { track: [], tile: [] };
 const ASSETS = { tileSprites: [] };
-const OUTSIDE_IN_LANES = outsideIn(N_LANES);
+const LANES_OUTER_TO_INNER = outsideIn(N_LANES);
 const TILE_WIDTH_IN_SPRITE = 54; // Width of the tile-front as drawn in the sprite
 const BIN_TILE_ORIGIN_IN_SPRITE = { x: 32, y: 10 }; // Tile bottom center coordinate
 const BOARD_TILE_ORIGIN_IN_SPRITE = { x: 36, y: 10 };
@@ -418,12 +418,11 @@ export class Renderer {
     this.ctx.fill(trackSurface);
 
     this.ctx.fillStyle = PALETTES.track[5][1];
-    const frets = 20;
     const vanishingHeight = (yBase - yTop) * TRACK_FRONT_WIDTH / (TRACK_FRONT_WIDTH - TRACK_BACK_WIDTH);
     const yZero = yBase - vanishingHeight;
     const distFront = yBase - yZero, distBack = yTop - yZero;
-    for (let i = 0; i < frets; i++) {
-      const depthT = i / (frets - 1);
+    for (let i = 0; i < TRACK_DEPTH; i++) {
+      const depthT = i / (TRACK_DEPTH - 1);
       const reciprocalDist = lerp(1 / distFront, 1 / distBack, depthT);
       const y = yZero + (1 / reciprocalDist);
       const widthT = (y - yBase) / (yTop - yBase);
@@ -467,21 +466,28 @@ export class Renderer {
 
   drawPaddleAndTiles(state, wildColor) {
     const ctx = this.ctx;
-    const paddleX = this.xcenter - TRACK_FRONT_WIDTH / 2 + state.paddleX * TILE_WIDTH + (TILE_WIDTH / 2) - (PADDLE_WIDTH / 2);
+    const paddleRowWidth = TRACK_FRONT_WIDTH + 12;
+    const paddleWidth = paddleRowWidth / N_LANES;
+    const paddleDrawScale = paddleWidth / TILE_WIDTH_IN_SPRITE;
+    const paddleX = this.xcenter - paddleRowWidth / 2 + state.paddleX * paddleWidth;
     const numTilesOnPaddle = countTilesOnPaddle(state);
-    const paddleY = TRACK_FRONT_Y + TRACK_FRONT_HEIGHT + TILE_STACK_OFFSET * numTilesOnPaddle;
+    const paddleY = TRACK_FRONT_Y + TRACK_FRONT_HEIGHT + 6 + TILE_STACK_OFFSET * numTilesOnPaddle;
 
     ctx.fillStyle = '#cccccc';
-    ctx.fillRect(paddleX, paddleY, PADDLE_WIDTH, PADDLE_HEIGHT);
+    ctx.fillRect(paddleX, paddleY, paddleWidth, PADDLE_HEIGHT);
     ctx.fillStyle = '#999999';
-    ctx.fillRect(paddleX, paddleY + PADDLE_HEIGHT - 3, PADDLE_WIDTH, 3);
+    ctx.fillRect(paddleX, paddleY + PADDLE_HEIGHT - 3, paddleWidth, 3);
 
-    let tileY = paddleY - TILE_BASE_HEIGHT;
+    let tileY = paddleY;
     for (let y = numTilesOnPaddle - 1; y >= 0; y--) {
       let tileColor = state.paddleTileColors[y];
       if (tileColor === WILD_COLOR) tileColor = wildColor;
-      const sprite = ASSETS.tileSprites[tileColor];
-      if (sprite) ctx.drawImage(sprite, paddleX, tileY, TILE_WIDTH, TILE_BASE_HEIGHT);
+
+      const sprite = ASSETS.binSprites[tileColor][state.paddleX][4];
+      let dstX = paddleX + (paddleWidth / 2) - BIN_TILE_ORIGIN_IN_SPRITE.x * paddleDrawScale;
+      let dstY = tileY - 54 * paddleDrawScale;
+
+      if (sprite) ctx.drawImage(sprite, dstX, dstY, BIN_TILE_SPRITE_SIZE, BIN_TILE_SPRITE_SIZE);
       tileY -= TILE_STACK_OFFSET;
     }
   }
@@ -491,7 +497,7 @@ export class Renderer {
     const floorY = TRACK_FRONT_Y + BIN_TOTAL_HT;
 
     for (let y = 0; y < BIN_HEIGHT; y++) {
-      for (let x of OUTSIDE_IN_LANES) {
+      for (let x of LANES_OUTER_TO_INNER) {
         let tile = state.binTileColor[y][x];
         if (tile) {
           let tileColor = (tile & 0x0F);
