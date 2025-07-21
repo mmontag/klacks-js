@@ -162,6 +162,7 @@ class Game {
 
     socket.on('player-joined', (data) => {
       console.log(`Player ${data.playerName} (${data.playerId}) joined.`);
+      sound.play('PLAYER_JOIN');
       if (data.playerId === this.getLocalPlayer().id) return; // Should not happen, but safeguard
       this.state.players.push({
         id: data.playerId,
@@ -176,6 +177,7 @@ class Game {
 
     socket.on('player-left', (data) => {
       console.log(`Player ${data.playerName} (${data.playerId}) has left.`);
+      sound.play('PLAYER_LEAVE');
       this.state.players = this.state.players.filter(p => p.id !== data.playerId);
     });
 
@@ -397,6 +399,8 @@ class Game {
           if (this.getLocalPlayer().isHost) {
             // If the host leaves, we should exit multiplayer
             this.exitMultiplayer();
+          } else {
+            this.state.players = [this.getLocalPlayer()]; // Reset to local player only
           }
         }
         break;
