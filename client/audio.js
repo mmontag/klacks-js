@@ -16,10 +16,12 @@ const soundDefinitions = {
   CATCH: {
     src: './sounds/catch-tile.wav',
     pitchRange: [0.9, 1.3],
+    volume: 0.35,
   },
   DROP: {
     src: './sounds/drop-tile.wav',
     pitchRange: [0.9, 1.3],
+    volume: 0.65,
   },
   TOSS: {
     src: './sounds/boing.wav',
