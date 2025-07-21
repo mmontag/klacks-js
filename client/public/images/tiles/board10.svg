@@ -1,0 +1,13 @@
+<svg width="72" height="72" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M51.1896 43.5H16L17.5 48H52.0437L51.1896 43.5Z" fill="#696969"/>
+<path d="M62 48H10H16H17.5H52.0437H54H62Z" fill="#999999"/>
+<path d="M10 48H62V62H10V48Z" fill="#F5F5F5"/>
+<path fill-rule="evenodd" clip-rule="evenodd" d="M58.1896 34.5H7.87083L14 41.6244H52.5129L58.1896 34.5Z" fill="#B2B2B2"/>
+<path d="M51.1896 43.5H16L14 41.6244H52.5129L51.1896 43.5Z" fill="#9A9A9A"/>
+<path fill-rule="evenodd" clip-rule="evenodd" d="M62 48L58.1896 34.5L52.5129 41.6244L54 48H62Z" fill="#828282"/>
+<path d="M52.0437 48L51.1896 43.5L52.5129 41.6244L54 48H52.0437Z" fill="#7A7A7A"/>
+<path fill-rule="evenodd" clip-rule="evenodd" d="M7.87083 34.5L10 48H16L14 41.6244L7.87083 34.5Z" fill="#828282"/>
+<path d="M16 43.5L17.5 48H16L14 41.6244L16 43.5Z" fill="#797979"/>
+<path d="M10 48V62L7.87083 47.8592V34.5L10 48Z" fill="#CBCBCB"/>
+<path d="M6.87109 33.5V47.9336L6.88184 48.0078L9.01074 62.1484L9.13965 63H63V47.8613L62.9619 47.7285L59.1523 34.2285L58.9463 33.5H6.87109Z" stroke="black" stroke-width="2" stroke-miterlimit="2"/>
+</svg>

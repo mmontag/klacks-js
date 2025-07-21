@@ -1,0 +1,35 @@
+<svg width="72" height="72" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M9.99999 11.778L62 11.778L62 7.52724L9.99998 7.52725L9.99999 11.778Z" fill="url(#paint0_linear_108_41)"/>
+<path fill-rule="evenodd" clip-rule="evenodd" d="M62 64L9.99998 64L19.2479 54.6231L52.7479 54.6231L62 64Z" fill="url(#paint1_linear_108_41)"/>
+<path fill-rule="evenodd" clip-rule="evenodd" d="M62 11.778L62 64L52.7479 54.6231L52.7479 21.1231L62 11.778Z" fill="url(#paint2_linear_108_41)"/>
+<path fill-rule="evenodd" clip-rule="evenodd" d="M9.99998 64L9.99999 11.778L19.2479 21.1231L19.2479 54.6231L9.99998 64Z" fill="url(#paint3_linear_108_41)"/>
+<path fill-rule="evenodd" clip-rule="evenodd" d="M9.99999 11.778L62 11.778L52.7479 21.1231L19.2479 21.1231L9.99999 11.778Z" fill="url(#paint4_linear_108_41)"/>
+<path d="M19.2479 21.1231L19.2479 54.6231L52.7479 54.6231L52.7479 21.1231L19.2479 21.1231Z" fill="#FBFBFB"/>
+<path d="M10 65L9.70313 64.2871L9 64L8.99999 6.52735L63 6.52734L63 64L62.2969 64.2871L62 65L10 65Z" stroke="black" stroke-width="2" stroke-miterlimit="2"/>
+<defs>
+<linearGradient id="paint0_linear_108_41" x1="36" y1="7.52725" x2="36" y2="13.6231" gradientUnits="userSpaceOnUse">
+<stop stop-color="#8C8C8C"/>
+<stop offset="1" stop-color="#737373"/>
+</linearGradient>
+<linearGradient id="paint1_linear_108_41" x1="36" y1="54.1231" x2="36" y2="64" gradientUnits="userSpaceOnUse">
+<stop stop-color="#D3D3D3"/>
+<stop offset="0.740385" stop-color="#E7E7E7"/>
+<stop offset="0.817308" stop-color="white"/>
+</linearGradient>
+<linearGradient id="paint2_linear_108_41" x1="52.7479" y1="38.6231" x2="61.7479" y2="38.6231" gradientUnits="userSpaceOnUse">
+<stop stop-color="#C8C8C8"/>
+<stop offset="0.778846" stop-color="#F1F1F1"/>
+<stop offset="0.817308" stop-color="white"/>
+</linearGradient>
+<linearGradient id="paint3_linear_108_41" x1="18.7479" y1="38.6231" x2="11.2479" y2="38.6231" gradientUnits="userSpaceOnUse">
+<stop stop-color="#C8C8C8"/>
+<stop offset="0.778846" stop-color="#F1F1F1"/>
+<stop offset="0.817308" stop-color="white"/>
+</linearGradient>
+<linearGradient id="paint4_linear_108_41" x1="36" y1="11.6231" x2="36" y2="21.1231" gradientUnits="userSpaceOnUse">
+<stop offset="0.230769" stop-color="white"/>
+<stop offset="0.326923" stop-color="#DEDEDE"/>
+<stop offset="1" stop-color="#BDBDBD"/>
+</linearGradient>
+</defs>
+</svg>

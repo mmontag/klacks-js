@@ -33,6 +33,14 @@ import { makecol, lerp, top, outsideIn } from './utils.js';
 const PALETTES = { track: [], tile: [] };
 const ASSETS = { tileSprites: [] };
 const OUTSIDE_IN_LANES = outsideIn(N_LANES);
+const TILE_WIDTH_IN_SPRITE = 54; // Width of the tile-front as drawn in the sprite
+const BIN_TILE_ORIGIN_IN_SPRITE = { x: 32, y: 10 }; // Tile bottom center coordinate
+const BOARD_TILE_ORIGIN_IN_SPRITE = { x: 36, y: 10 };
+const LANE_WIDTH = BIN_WIDTH / N_LANES; // Desired width of the tile-front on screen
+const BIN_DRAW_SCALE = LANE_WIDTH / TILE_WIDTH_IN_SPRITE;
+const BIN_TILE_SPRITE_WIDTH = 64;
+const BIN_TILE_SPRITE_SIZE = BIN_DRAW_SCALE * BIN_TILE_SPRITE_WIDTH;
+const BOARD_TILE_SPRITE_WIDTH = 72;
 
 // --- Utility Functions (Stateless Helpers) ---
 
@@ -482,12 +490,6 @@ export class Renderer {
     const ctx = this.ctx;
     const floorY = TRACK_FRONT_Y + BIN_TOTAL_HT;
 
-    const spriteTileWidth = 54; // Width of the tile-front as drawn in the sprite
-    const spriteOrigin = { x: 32, y: 10 }; // Tile bottom center coordinate
-    const tileDrawWidth = BIN_WIDTH / N_LANES; // Desired width of the tile-front on screen
-    const drawScale = tileDrawWidth / spriteTileWidth;
-    const spriteSize = drawScale * 64;
-
     for (let y = 0; y < BIN_HEIGHT; y++) {
       for (let x of OUTSIDE_IN_LANES) {
         let tile = state.binTileColor[y][x];
@@ -501,11 +503,11 @@ export class Renderer {
           const sprite = ASSETS.binSprites[tileColor][x][y];
           if (!sprite) continue;
 
-          let dst_x = 14 + this.xcenter - (BIN_WIDTH / 2) + x * tileDrawWidth;
+          let dst_x = 14 + this.xcenter - (BIN_WIDTH / 2) + x * LANE_WIDTH;
           let dst_y = 0.5 + floorY - 7 - (y * TILE_STACK_OFFSET);
-          dst_x -= spriteOrigin.x * drawScale;
-          dst_y -= spriteOrigin.y * drawScale;
-          ctx.drawImage(sprite, dst_x, dst_y, spriteSize, spriteSize);
+          dst_x -= BIN_TILE_ORIGIN_IN_SPRITE.x * BIN_DRAW_SCALE;
+          dst_y -= BIN_TILE_ORIGIN_IN_SPRITE.y * BIN_DRAW_SCALE;
+          ctx.drawImage(sprite, dst_x, dst_y, BIN_TILE_SPRITE_SIZE, BIN_TILE_SPRITE_SIZE);
         }
       }
     }
@@ -531,16 +533,21 @@ export class Renderer {
       const widthT = (tileBottomY - yBase) / (yTop - yBase);
       const trackWidthAtY = lerp(TRACK_FRONT_WIDTH, TRACK_BACK_WIDTH, widthT);
       const tileWidth = trackWidthAtY / N_LANES;
-      const scale = tileWidth / TILE_WIDTH;
-      const tileHeight = TILE_BASE_HEIGHT * scale;
+      const scale = tileWidth / TILE_WIDTH_IN_SPRITE;
       const lane = state.trackTileX[z];
       const tileLeftX = lerp(xBotLeft, xTopLeft, widthT) + (lane * tileWidth);
+      const tileCenterX = tileLeftX + (tileWidth / 2);
 
       let tileColor = state.trackTileColor[z];
       if (tileColor === WILD_COLOR) tileColor = wildColor;
 
-      const sprite = ASSETS.tileSprites[tileColor];
-      if (sprite) ctx.drawImage(sprite, tileLeftX, tileBottomY - tileHeight, tileWidth, tileHeight);
+      const tileSize = BOARD_TILE_SPRITE_WIDTH * scale;
+
+      const frame = Math.floor(state.progress * 8) % 8;
+      const sprite = ASSETS.tileAnimSprites[tileColor][lane][frame];
+      let dstX = tileCenterX - BOARD_TILE_ORIGIN_IN_SPRITE.x * scale;
+      let dstY = tileBottomY - (BOARD_TILE_SPRITE_WIDTH - BOARD_TILE_ORIGIN_IN_SPRITE.y) * scale;
+      if (sprite) ctx.drawImage(sprite, dstX, dstY, tileSize, tileSize);
     }
   }
 
