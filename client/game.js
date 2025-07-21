@@ -218,12 +218,17 @@ class Game {
     });
 
     socket.on('room-list', (rooms) => {
+      if (!this.getLocalPlayer().isHost) {
+        if (rooms.length > MENU_MAP[ROOM_LIST_MENU].options.length)
+          sound.play('PLAYER_JOIN');
+        else if (rooms.length < MENU_MAP[ROOM_LIST_MENU].options.length)
+          sound.play('PLAYER_LEAVE');
+      }
       MENU_MAP[ROOM_LIST_MENU].options = rooms.map(room => ({
         label: `${room.name} ${'🧍‍♂️'.repeat(room.playerCount)}`,
         action: ACTIONS.JOIN_ROOM,
         payload: { roomId: room.id },
       }));
-      console.log('Updated room list:', rooms);
     });
 
     socket.on('winner', (data) => {
