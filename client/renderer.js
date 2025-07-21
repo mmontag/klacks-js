@@ -26,12 +26,13 @@ import {
 } from './constants.js';
 import { countTilesOnPaddle } from './simulator.js';
 import { GAMEPLAY_SCREEN } from './ui.js';
-import { makecol, lerp, top } from './utils.js';
+import { makecol, lerp, top, outsideIn } from './utils.js';
 
 // --- Visual Asset Setup ---
 // These are kept module-scoped as they are stateless and only initialized once.
 const PALETTES = { track: [], tile: [] };
 const ASSETS = { tileSprites: [] };
+const OUTSIDE_IN_LANES = outsideIn(N_LANES);
 
 // --- Utility Functions (Stateless Helpers) ---
 
@@ -84,6 +85,7 @@ export class Renderer {
     // Initialize palettes and sprites once on creation.
     this.setupPalettes();
     this.createTileSprites();
+    this.loadTileSprites();
   }
 
   // --- Main Render Entry Point ---
@@ -278,6 +280,99 @@ export class Renderer {
     }
   }
 
+  /**
+   * Loads an image from a URL and draws it onto a new OffscreenCanvas. Scaled to fit.
+   * @param {string} url The URL of the image to load.
+   * @param {number} width The width of the target canvas.
+   * @param {number} height The height of the target canvas.
+   * @returns {Promise<OffscreenCanvas>} A promise that resolves with the canvas.
+   */
+  loadAssetToCanvas(url, width, height) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = new OffscreenCanvas(width, height);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas);
+      };
+      img.onerror = (err) => reject(err);
+      img.src = url;
+    });
+  }
+
+  /**
+   * Creates a new canvas by colorizing a source canvas using a multiply blend.
+   * Black/transparent will remain unchanged.
+   * @param {OffscreenCanvas | HTMLCanvasElement} sourceCanvas - The canvas with the white sprite.
+   * @param {string} color - The color to apply (e.g., '#FF0000').
+   * @returns {OffscreenCanvas} A new canvas with the colorized sprite.
+   */
+  applyMultiplyBlend(sourceCanvas, color) {
+    const newCanvas = new OffscreenCanvas(sourceCanvas.width, sourceCanvas.height);
+    const ctx = newCanvas.getContext('2d');
+
+    ctx.drawImage(sourceCanvas, 0, 0);
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, newCanvas.width, newCanvas.height);
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.drawImage(sourceCanvas, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+
+    return newCanvas;
+  }
+
+  applyHorizontalFlip(sourceCanvas) {
+    const newCanvas = new OffscreenCanvas(sourceCanvas.width, sourceCanvas.height);
+    const ctx = newCanvas.getContext('2d');
+
+    ctx.translate(sourceCanvas.width, 0); // Move origin to the right edge
+    ctx.scale(-1, 1); // Flip horizontally
+    ctx.drawImage(sourceCanvas, 0, 0);
+
+    return newCanvas;
+  }
+
+
+  async loadTileSprites() {
+    const ext = 'svg';
+    const w = 128, h = 128;
+    const lanes = [2, 1, 0, 1, 2];
+    const frames = [0, 1, 2, 3, 4, 5, 6, 7];
+    const binHeights = [0, 1, 2, 3, 4];
+    const loadAsset = (url) => this.loadAssetToCanvas(url, w, h, 0.5, 1);
+
+    const tilePromises = lanes.map(x => frames.map(t => loadAsset(`./images/tiles/board${x}${t}.${ext}`)));
+    const binPromises = lanes.map(x => binHeights.map(h => loadAsset(`./images/tiles/bin${h}${x}.${ext}`)));
+
+    const [tileSprites, binSprites] = await Promise.all([
+      Promise.all(tilePromises.map(p => Promise.all(p))),
+      Promise.all(binPromises.map(p => Promise.all(p))),
+    ]);
+
+    const colors = PALETTES.tile.map(p => p[4]);
+    // [c][x][t] = color, lane, frame #
+    ASSETS.tileAnimSprites = colors.map(c => tileSprites.map((x, i) => x.map(t => {
+      if (i === 0 || i === 1)
+        return this.applyHorizontalFlip(this.applyMultiplyBlend(t, c));
+      return this.applyMultiplyBlend(t, c);
+    })));
+    // [c][x][h] = color, lane, height
+    ASSETS.binSprites = colors.map(c => binSprites.map((x, i) => x.map(h => {
+      if (i === 0 || i === 1)
+        return this.applyHorizontalFlip(this.applyMultiplyBlend(h, c));
+      return this.applyMultiplyBlend(h, c);
+    })));
+
+    console.log("Tile sprites loaded.", ASSETS.tileAnimSprites, ASSETS.binSprites);
+  }
+
+  createAnimatedTileSprites() {
+
+  }
+
+
   createTileSprites() {
     const width = TILE_BASE_WIDTH, height = TILE_BASE_HEIGHT;
     const diff = height - TILE_STACK_OFFSET;
@@ -354,7 +449,7 @@ export class Renderer {
     for (let y = 0; y < 8; ++y) {
       const sliverY = TRACK_FRONT_Y + BIN_TOTAL_HT + y * 3;
       this.ctx.fillStyle = PALETTES.track[5][7 - y];
-      this.ctx.fillRect(this.xcenter - y * 2 - (2 + BIN_WIDTH / 2), sliverY, (BIN_WIDTH) + y * 4 + 4, 3);
+      this.ctx.fillRect(this.xcenter - y - (2 + BIN_WIDTH / 2), sliverY, (BIN_WIDTH) + y * 2 + 4, 3);
     }
     this.ctx.fillStyle = '#111';
     this.ctx.fillRect(this.xcenter - TRACK_FRONT_WIDTH / 2 + 10, TRACK_FRONT_Y + 32, TRACK_FRONT_WIDTH - 20, 24);
@@ -385,23 +480,32 @@ export class Renderer {
 
   drawTilesInBin(state, wildColor) {
     const ctx = this.ctx;
-    const dst_w = BIN_WIDTH / N_LANES, dst_h = TILE_BASE_HEIGHT;
-    const floorY = TRACK_FRONT_Y + BIN_TOTAL_HT + LIP_OFFSET;
+    const floorY = TRACK_FRONT_Y + BIN_TOTAL_HT;
+
+    const spriteTileWidth = 54; // Width of the tile-front as drawn in the sprite
+    const spriteOrigin = { x: 32, y: 10 }; // Tile bottom center coordinate
+    const tileDrawWidth = BIN_WIDTH / N_LANES; // Desired width of the tile-front on screen
+    const drawScale = tileDrawWidth / spriteTileWidth;
+    const spriteSize = drawScale * 64;
 
     for (let y = 0; y < BIN_HEIGHT; y++) {
-      for (let x = 0; x < N_LANES; x++) {
+      for (let x of OUTSIDE_IN_LANES) {
         let tile = state.binTileColor[y][x];
         if (tile) {
           let tileColor = (tile & 0x0F);
-          if (tile & ATTR_MARKED) tileColor = state.tick & LINE_CLEAR_FLICKER ? tileColor : -1;
-          else if (tileColor === WILD_COLOR) tileColor = wildColor;
+          if (tile & ATTR_MARKED && state.tick & LINE_CLEAR_FLICKER) continue;
+          if (tileColor === WILD_COLOR) tileColor = wildColor;
 
-          const sprite = ASSETS.tileSprites[tileColor];
+          // const sprite = ASSETS.tileSprites[tileColor];
+          // binSprites are now preloaded
+          const sprite = ASSETS.binSprites[tileColor][x][y];
           if (!sprite) continue;
 
-          const dst_x = this.xcenter - (BIN_WIDTH / 2) + x / N_LANES * BIN_WIDTH;
-          const dst_y = floorY - TILE_BASE_HEIGHT - (y * TILE_STACK_OFFSET);
-          ctx.drawImage(sprite, dst_x, dst_y, dst_w, dst_h);
+          let dst_x = 14 + this.xcenter - (BIN_WIDTH / 2) + x * tileDrawWidth;
+          let dst_y = 0.5 + floorY - 7 - (y * TILE_STACK_OFFSET);
+          dst_x -= spriteOrigin.x * drawScale;
+          dst_y -= spriteOrigin.y * drawScale;
+          ctx.drawImage(sprite, dst_x, dst_y, spriteSize, spriteSize);
         }
       }
     }
@@ -415,7 +519,7 @@ export class Renderer {
     const yZero = yBase - vanishingHeight;
     const distFront = yBase - yZero, distBack = yTop - yZero;
 
-    const zOffset = 1.0 - (state.progress % 1.0);
+    const zOffset = 0; // 1.0 - (state.progress % 1.0);
     for (let z = TRACK_DEPTH - 1; z >= 0; --z) {
       if (state.trackTileColor[z] <= 0) continue;
       const tileZ = z + zOffset;

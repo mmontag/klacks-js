@@ -1,0 +1,12 @@
+<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M49.5 23H14.7464L14 38.5H50.5L49.5 23Z" fill="#696969"/>
+<path d="M58 40H6L12.2674 38.6875L14 38.5H50.5L52.009 38.6875L58 40Z" fill="#999999"/>
+<path d="M6 40H58V54H6V40Z" fill="#F5F5F5"/>
+<path fill-rule="evenodd" clip-rule="evenodd" d="M56.5 14H7.5L13.3244 21.1244H50.8234L56.5 14Z" fill="#B2B2B2"/>
+<path d="M49.5 23H14.7464L13.3244 21.1244H50.8234L49.5 23Z" fill="#9A9A9A"/>
+<path fill-rule="evenodd" clip-rule="evenodd" d="M58 40L56.5 14L50.8234 21.1244L52.009 38.6875L58 40Z" fill="#828282"/>
+<path d="M50.5 38.5L49.5 23L50.8234 21.1244L52.009 38.6875L50.5 38.5Z" fill="#7A7A7A"/>
+<path fill-rule="evenodd" clip-rule="evenodd" d="M7.5 14L6 40L12.2674 38.6875L13.3244 21.1244L7.5 14Z" fill="#828282"/>
+<path d="M14.7464 23L14 38.5L12.2674 38.6875L13.3244 21.1244L14.7464 23Z" fill="#797979"/>
+<path d="M6.55566 13L6.50195 13.9424L5.00195 39.9424L5 39.9707V55H59V39.9707L58.998 39.9424L57.498 13.9424L57.4443 13H6.55566Z" stroke="black" stroke-width="2" stroke-miterlimit="2"/>
+</svg>

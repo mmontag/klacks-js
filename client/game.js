@@ -34,6 +34,8 @@ class Game {
   constructor(canvasId) {
     const canvas = document.getElementById(canvasId);
     this.ctx = canvas.getContext('2d', { alpha: true });
+    // this.ctx.translate(-256, -144); // Center the canvas
+    // this.ctx.scale(2, 2); // Scale up for pixel art
     this.input = new InputHandler();
     this.lastTimeMs = 0;
     this.accumulator = 0;
