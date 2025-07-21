@@ -29,6 +29,13 @@ export const SIMULATION_HZ = 120; // Simulation ticks per second
 export const DRAW_EVERY_NTH_TICK = 1;
 export const SIMULATION_TIMESTEP = 1 / SIMULATION_HZ; // Seconds
 export const KEY_REPEAT_DELAY = .25; // Seconds
+export const SANDWICH_BIN = [
+  [1, 2, 3, 4, 5],
+  [1, 2, 3, 4, 5],
+  [6, 6, 7, 6, 6],
+  [1, 2, 0, 4, 5],
+  [0, 0, 0, 0, 0]
+];
 
 export const GOALS = {
   MARATHON: 'Marathon',

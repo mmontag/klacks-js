@@ -3,6 +3,9 @@ import { sound } from '@pixi/sound';
 const soundDefinitions = {
   OOH: './sounds/voice-ooh.wav',
   YEAH: './sounds/voice-yeah.wav',
+  DAMN: './sounds/damn-son.wav',
+  COMBO: './sounds/combo-king.mp3',
+  OUTSTANDING: './sounds/outstanding.mp3',
   MISS: {
     src: [
       './sounds/scream-734376.wav',
