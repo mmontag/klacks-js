@@ -74,9 +74,10 @@ class Game {
 
     const resizeObserver = new ResizeObserver(entries => {
       for (let entry of entries) {
+        const dpr = window.devicePixelRatio || 1;
         const { width, height } = entry.contentRect;
-        canvas.width = width;
-        canvas.height = height;
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
       }
     });
     resizeObserver.observe(canvas);
