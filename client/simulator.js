@@ -40,10 +40,10 @@ export class BoardState {
 
   generateTile() {
     const r = this.pseudoRand();
-    let nextX = (r >> 2) % N_LANES;
+    let nextLane = (r >> 2) % N_LANES;
     const nextDepth = r & 0x03;
 
-    if (nextX === this.trackTileX[TRACK_DEPTH - 1]) nextX = N_LANES - 1;
+    if (nextLane === this.trackTileLane[TRACK_DEPTH - 1]) nextLane = N_LANES - 1;
 
     const nextColor = this.history[nextDepth];
     for (let i = nextDepth; i < this.nColors - 1; ++i) {
@@ -52,7 +52,7 @@ export class BoardState {
     this.history[this.nColors - 1] = nextColor;
 
     this.trackTileColor[TRACK_DEPTH - 1] = nextColor + 1;
-    this.trackTileX[TRACK_DEPTH - 1] = nextX;
+    this.trackTileLane[TRACK_DEPTH - 1] = nextLane;
   }
 
   isGoalReached() {
@@ -78,7 +78,7 @@ export class BoardState {
     this.history = Array(this.nColors + 1).fill(0);
     this.paddleX = Math.floor(N_LANES / 2);
     this.paddleTileColors = new Array(PADDLE_STACK_HEIGHT).fill(0);
-    this.trackTileX = new Array(TRACK_DEPTH).fill(0);
+    this.trackTileLane = new Array(TRACK_DEPTH).fill(0);
     this.trackTileColor = new Array(TRACK_DEPTH).fill(0);
     this.binTileColor = Array(BIN_HEIGHT).fill(0).map(() => new Array(N_LANES).fill(0));
     this.needLineCheck = false;
@@ -140,7 +140,7 @@ function tossTileToTrack(state) {
       const popped = popTileFromPaddle(state);
       if (popped) {
         state.trackTileColor[z] = popped;
-        state.trackTileX[z] = state.paddleX;
+        state.trackTileLane[z] = state.paddleX;
         state.soundsToPlay.add('TOSS');
       }
       return;
@@ -149,7 +149,7 @@ function tossTileToTrack(state) {
 }
 
 function tryCatching(state) {
-  if (state.trackTileX[0] !== state.paddleX) return false;
+  if (state.trackTileLane[0] !== state.paddleX) return false;
   if (state.paddleTileColors[PADDLE_STACK_HEIGHT - 1] !== 0) return false;
 
   for (let y = PADDLE_STACK_HEIGHT - 2; y >= 0; --y) {
@@ -174,17 +174,17 @@ function tilesForwardBy1(state) {
   }
 
   for (let z = 0; z < TRACK_DEPTH - 1; ++z) {
-    state.trackTileX[z] = state.trackTileX[z + 1];
+    state.trackTileLane[z] = state.trackTileLane[z + 1];
     state.trackTileColor[z] = state.trackTileColor[z + 1];
   }
 
-  const countup = state.density + state.densityCounter;
-  if (countup >= 256) {
-    state.densityCounter = countup - 256;
+  state.densityCounter += state.density;
+  if (state.densityCounter >= 256) {
+    state.densityCounter -= 256;
+    // The density increases by 1 for every tile generated
     if (state.density < 80) state.density++;
     state.generateTile();
   } else {
-    state.densityCounter = countup;
     state.trackTileColor[TRACK_DEPTH - 1] = 0;
   }
 }

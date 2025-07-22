@@ -152,7 +152,7 @@ export class Renderer {
     ctx.save();
     {
       ctx.translate(xCtr, yCtr);
-      ctx.rotate(Math.sin(gameState.ticks / 180));
+      ctx.rotate(Math.sin(gameState.ticks / 180) / 10);
       ctx.fillStyle = '#000';
       ctx.fillRect(-w / 2, -h / 2, w, h);
       ctx.fillStyle = '#fff';
@@ -555,7 +555,7 @@ export class Renderer {
       const trackWidthAtY = lerp(TRACK_FRONT_WIDTH, TRACK_BACK_WIDTH, widthT);
       const tileWidth = trackWidthAtY / N_LANES;
       const scale = tileWidth / TILE_WIDTH_IN_SPRITE;
-      const lane = state.trackTileX[z];
+      const lane = state.trackTileLane[z];
       const tileLeftX = lerp(xBotLeft, xTopLeft, widthT) + (lane * tileWidth);
       const tileCenterX = tileLeftX + (tileWidth / 2);
 
@@ -593,7 +593,7 @@ export class Renderer {
       writer.writeLine(`${remaining} ${state.goalType} to go`);
     }
 
-    if (state.lineClearFreezeTime) {
+    if (state.lineClearFreezeTime && state.lastLCPoints > 0) {
       this.ctx.textAlign = 'center';
       this.ctx.fillStyle = '#22dd44';
       this.ctx.font = '16px sans-serif';
