@@ -191,9 +191,12 @@ class Game {
     socket.on('start-game', (data) => {
       const { config } = data;
       console.log(`Starting game with seed ${config.seed}...`);
+      sound.play('READY_SET_GO');
       this.state.screenStack = [GAMEPLAY_SCREEN]; // Switch to gameplay screen
+
       this.state.players.forEach(p => {
         p.board = new BoardState(config);
+        p.board.lineClearFreezeTime = 3; // countdown to game start
         if (!p.isLocal) {
           p.board.suspended = true;
           p.buffer = [];

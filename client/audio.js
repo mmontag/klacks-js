@@ -39,6 +39,7 @@ const soundDefinitions = {
   MENU_BACK: './sounds/menu-back.wav',
   PLAYER_JOIN: './sounds/message.wav',
   PLAYER_LEAVE: './sounds/death.wav',
+  READY_SET_GO: './sounds/mk64_countdown.wav',
 };
 
 sound.disableAutoPause = true;
