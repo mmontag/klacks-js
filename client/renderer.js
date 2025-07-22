@@ -27,6 +27,14 @@ import {
 import { countTilesOnPaddle } from './simulator.js';
 import { GAMEPLAY_SCREEN } from './ui.js';
 import { makecol, lerp, top, outsideIn } from './utils.js';
+import {
+  offsetX,
+  offsetY,
+  scale,
+  updateResolution,
+  VIRTUAL_HEIGHT,
+  VIRTUAL_WIDTH,
+} from './resolution.js';
 
 // --- Visual Asset Setup ---
 // These are kept module-scoped as they are stateless and only initialized once.
@@ -87,7 +95,7 @@ export class Renderer {
    */
   constructor(ctx) {
     this.ctx = ctx;
-    this.xcenter = Math.floor(ctx.canvas.width / 2);
+    this.xcenter = Math.floor(VIRTUAL_WIDTH / 2);
     this.stars = []; // For the starfield background
 
     // Initialize palettes and sprites once on creation.
@@ -105,16 +113,22 @@ export class Renderer {
    */
   render(gameState) {
     const { screenStack, ticks } = gameState;
+    const canvas = this.ctx.canvas;
 
     // Clear the canvas at the start of every frame.
-    this.ctx.clearRect(0, 0, this.ctx.canvas.width, this.ctx.canvas.height);
+    this.ctx.clearRect(0, 0, canvas.width, canvas.height);
+    updateResolution(canvas);
+
+    this.ctx.save();
+    this.ctx.translate(offsetX, offsetY);
+    this.ctx.scale(scale, scale);
 
     // Derive the wild color from ticks. It's a purely visual effect.
     const wildColor = (ticks >> 3) % N_COLORS_DEFAULT;
 
     if (screenStack.includes(GAMEPLAY_SCREEN)) {
       this.ctx.fillStyle = '#000';
-      this.ctx.fillRect(0, 0, this.ctx.canvas.width, this.ctx.canvas.height);
+      this.ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
       this.drawStarfield(ticks);
       this.drawGameplay(gameState, wildColor);
     } else {
@@ -126,6 +140,7 @@ export class Renderer {
     if (topScreen !== GAMEPLAY_SCREEN) {
       this.drawMenuBox(topScreen, gameState);
     }
+    this.ctx.restore();
   }
 
   drawTombstone(gameState) {
@@ -180,7 +195,6 @@ export class Renderer {
   drawMenuBox(menuState, gameState) {
     const { ticks } = gameState;
     const { menu, selectedIdx } = menuState;
-    const canvas = this.ctx.canvas;
     const lineHeight = 12, menuMargin = 24;
 
     // Check if the content block should be displayed based on the `showWhen` property.
@@ -204,9 +218,9 @@ export class Renderer {
 
     const paddedContentHeight = contentHeight > 0 && menu.options.length > 0 ? contentHeight + menuMargin : contentHeight;
     const menuHeight = paddedContentHeight + menu.options.length * lineHeight + menuMargin * 2;
-    const menuWidth = canvas.width * 0.75;
-    const menuLeft = (canvas.width - menuWidth) / 2;
-    const menuTop = (canvas.height - menuHeight) / 2;
+    const menuWidth = VIRTUAL_WIDTH * 0.75;
+    const menuLeft = (VIRTUAL_WIDTH - menuWidth) / 2;
+    const menuTop = (VIRTUAL_HEIGHT - menuHeight) / 2;
 
     // Draw the inset box background with transparency.
     this.ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
@@ -255,6 +269,7 @@ export class Renderer {
       optionsWriter.writeLine(option.label);
     });
   }
+
 
   setupPalettes() {
     const trackColors = [[0, 3, 0], [3, 0, 0], [3, 3, 0], [0, 1, 3], [3, 2, 0], [2, 2, 2], [1, 1, 1]];

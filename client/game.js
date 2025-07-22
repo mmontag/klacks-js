@@ -34,8 +34,6 @@ class Game {
   constructor(canvasId) {
     const canvas = document.getElementById(canvasId);
     this.ctx = canvas.getContext('2d', { alpha: true });
-    // this.ctx.translate(-256, -144); // Center the canvas
-    // this.ctx.scale(2, 2); // Scale up for pixel art
     this.input = new InputHandler();
     this.lastTimeMs = 0;
     this.accumulator = 0;
@@ -73,6 +71,15 @@ class Game {
     window.addEventListener('focus', () => {
       sound.volumeAll = 1.0;
     });
+
+    const resizeObserver = new ResizeObserver(entries => {
+      for (let entry of entries) {
+        const { width, height } = entry.contentRect;
+        canvas.width = width;
+        canvas.height = height;
+      }
+    });
+    resizeObserver.observe(canvas);
   }
 
   getLocalPlayer() {
