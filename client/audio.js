@@ -9,10 +9,10 @@ const soundDefinitions = {
   MISS: {
     src: [
       './sounds/scream-734376.wav',
-      './sounds/Evilhrte.ogg',
-      './sounds/Evilhrtf.ogg',
-      './sounds/Evilhrtj.ogg',
-      './sounds/Evilhrtk.ogg',
+      './sounds/Evilhrte.wav',
+      './sounds/Evilhrtf.wav',
+      './sounds/Evilhrtj.wav',
+      './sounds/Evilhrtk.wav',
     ],
     pitchRange: [0.9, 1.3],
   },
