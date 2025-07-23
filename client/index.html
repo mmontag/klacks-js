@@ -2,9 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>KLAX Reborn</title>
   <style>
+      * {
+          touch-action: manipulation;
+      }
+      html, body {
+          height: 100%;
+          margin: 0;
+          overflow: hidden; /* Prevents scrollbars */
+      }
       body {
           background-color: #1a1a1a;
           color: #fafafa;
@@ -12,11 +20,27 @@
           flex-direction: column;
           justify-content: center;
           align-items: center;
-          height: 100vh;
+          /*height: 100vh;*/
           box-sizing: border-box;
           margin: 0;
-          padding: 5%;
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      body:not(.touch-device) {
+          padding: 5%;
+      }
+      body {
+          padding-top: env(safe-area-inset-top, 20px);
+          padding-bottom: env(safe-area-inset-bottom, 20px);
+      }
+      #game-container {
+          display: flex;
+          flex-direction: column;
+          width: 100%;
+          height: 100%;
+          max-width: 100vw;
+          max-height: 100vh;
+          justify-content: center;
+          align-items: center;
       }
       canvas {
           outline: 2px solid #555;
@@ -24,18 +48,99 @@
           animation: slide-bg 60s linear 1;
           background-repeat: repeat;
           width: 100%;
+          flex-shrink: 1;
+          min-height: 0; /* Important for flexbox shrinking */
           aspect-ratio: 16/9;
       }
+      .touch-device canvas {
+          aspect-ratio: 9/9;
+      }
       @keyframes slide-bg {
-          0% {
-              background-position: 0 0;
-          }
-          50% {
-              background-position: 512px 512px;
-          }
-          100% {
-              background-position: 0 0;
-          }
+          0% { background-position: 0 0; }
+          50% { background-position: 512px 512px; }
+          100% { background-position: 0 0; }
+      }
+
+      #touch-controls {
+          display: none; /* Hidden by default */
+          flex-grow: 1;
+          flex-direction: column;
+          justify-content: space-around;
+          width: 100%;
+          background-color: #222;
+          padding: 24px;
+          box-sizing: border-box;
+          user-select: none;
+          -webkit-user-select: none;
+          align-items: stretch;
+      }
+
+      /* Show controls on touch devices */
+      .touch-device #touch-controls {
+          display: flex;
+      }
+
+      .d-pad {
+          display: grid;
+          grid-template-columns: repeat(3, 1fr);
+          grid-template-rows: repeat(3, 1fr);
+          width: 150px;
+          aspect-ratio: 1;
+      }
+
+      .d-pad-btn {
+          background-color: #555;
+      }
+      .d-pad-btn:active {
+          background-color: #888;
+      }
+
+      #d-pad-up { grid-column: 2; grid-row: 1; border-radius: 10px 10px 0 0 }
+      #d-pad-down { grid-column: 2; grid-row: 3; border-radius: 0 0 10px 10px }
+      #d-pad-left { grid-column: 1; grid-row: 2; border-radius: 10px 0 0 10px }
+      #d-pad-right { grid-column: 3; grid-row: 2; border-radius: 0 10px 10px 0 }
+      #d-pad-center { grid-column: 2; grid-row: 2;}
+
+      .action-buttons {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+      }
+
+      .action-btn {
+          width: 100px;
+          aspect-ratio: 1;
+          background-color: #800;
+          border: 2px solid #500;
+          border-radius: 50%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+      }
+      .action-btn:active {
+          background-color: #a00;
+          border-color: #700;
+      }
+
+      .aux-buttons {
+          display: flex;
+          flex-direction: row;
+          gap: 5px;
+          justify-content: center;
+      }
+
+      .aux-btn {
+          width: 80px;
+          height: 25px;
+          background-color: #444;
+          border: 1px solid #333;
+          border-radius: 15px;
+          color: white;
+          font-size: 12px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          transform: rotate(-24deg);
       }
   </style>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -43,7 +148,25 @@
   <link href="https://fonts.googleapis.com/css2?family=Montserrat&display=swap" rel="stylesheet">
 </head>
 <body>
-<canvas id="game-canvas"></canvas>
+<div id="game-container">
+  <canvas id="game-canvas"></canvas>
+  <div id="touch-controls">
+    <div class="action-buttons">
+    <div class="d-pad">
+      <div id="d-pad-up" class="d-pad-btn" data-key="up"></div>
+      <div id="d-pad-down" class="d-pad-btn" data-key="down"></div>
+      <div id="d-pad-center" class="d-pad-btn"></div>
+      <div id="d-pad-left" class="d-pad-btn" data-key="left"></div>
+      <div id="d-pad-right" class="d-pad-btn" data-key="right"></div>
+    </div>
+      <div id="btn-drop" class="action-btn" data-key="drop"></div>
+    </div>
+    <div class="aux-buttons">
+      <div id="btn-escape" class="aux-btn" data-key="escape">BACK</div>
+      <div id="btn-select" class="aux-btn" data-key="select">SELECT</div>
+    </div>
+  </div>
+</div>
 <script type="module" src="./game.js"></script>
 </body>
 </html>

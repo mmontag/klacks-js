@@ -5,17 +5,13 @@ import {
   BIN_WIDTH,
   GOALS,
   LINE_CLEAR_FLICKER,
-  LIP_OFFSET,
   N_COLORS,
   N_COLORS_DEFAULT,
   N_LANES,
   PADDLE_HEIGHT,
-  PADDLE_STACK_HEIGHT,
-  PADDLE_WIDTH,
   TILE_BASE_HEIGHT,
   TILE_BASE_WIDTH,
   TILE_STACK_OFFSET,
-  TILE_WIDTH,
   TRACK_BACK_WIDTH,
   TRACK_DEPTH,
   TRACK_FRONT_HEIGHT,
@@ -31,7 +27,6 @@ import {
   offsetX,
   offsetY,
   scale,
-  updateResolution,
   VIRTUAL_HEIGHT,
   VIRTUAL_WIDTH,
 } from './resolution.js';
@@ -95,13 +90,17 @@ export class Renderer {
    */
   constructor(ctx) {
     this.ctx = ctx;
-    this.xcenter = Math.floor(VIRTUAL_WIDTH / 2);
+    this.xcenter = 0;
     this.stars = []; // For the starfield background
 
     // Initialize palettes and sprites once on creation.
     this.setupPalettes();
     this.createTileSprites();
     this.loadTileSprites();
+  }
+
+  updateDimensions(virtualWidth) {
+    this.xcenter = Math.floor(virtualWidth / 2);
   }
 
   // --- Main Render Entry Point ---
@@ -117,7 +116,6 @@ export class Renderer {
 
     // Clear the canvas at the start of every frame.
     this.ctx.clearRect(0, 0, canvas.width, canvas.height);
-    updateResolution(canvas);
 
     this.ctx.save();
     this.ctx.translate(offsetX, offsetY);

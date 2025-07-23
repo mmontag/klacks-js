@@ -25,7 +25,7 @@ import { Renderer } from './renderer.js';
 import sound from './audio.js';
 import { InputHandler, KEY_MAP, KEYS } from './input.js';
 import { assert, top } from './utils.js';
-
+import { VIRTUAL_WIDTH, updateResolution } from './resolution.js';
 
 const myStorage = sessionStorage;
 
@@ -59,6 +59,7 @@ class Game {
     };
 
     this.attachKeyHandlers();
+    this.attachTouchHandlers();
 
     window.addEventListener('beforeunload', () => {
       if (this.broker) this.broker.close(); // will trigger 'disconnect' event on the server
@@ -78,6 +79,8 @@ class Game {
         const { width, height } = entry.contentRect;
         canvas.width = Math.round(width * dpr);
         canvas.height = Math.round(height * dpr);
+        updateResolution(canvas);
+        this.renderer.updateDimensions(VIRTUAL_WIDTH);
       }
     });
     resizeObserver.observe(canvas);
@@ -113,6 +116,32 @@ class Game {
 
     window.addEventListener('keydown', keyHandler);
     window.addEventListener('keyup', keyHandler);
+  }
+
+  // MOBILE SUPPORT
+  attachTouchHandlers() {
+    if ('ontouchstart' in window || navigator.maxTouchPoints) {
+      document.body.classList.add('touch-device');
+      // Prevent scrolling on touch devices
+      document.body.addEventListener('touchend', (e) => {
+        e.preventDefault();
+      }, { passive: false });
+    }
+
+    const buttons = document.querySelectorAll('[data-key]');
+    buttons.forEach(button => {
+      const action = button.dataset.key;
+      const touchHandler = (e) => {
+        const event = {
+          type: e.type === 'touchstart' ? 'keydown' : 'keyup',
+          action: action,
+        };
+        this.input.send(event);
+      };
+
+      button.addEventListener('touchstart', touchHandler, { passive: false });
+      button.addEventListener('touchend', touchHandler, { passive: false });
+    });
   }
 
   promptForPlayerName() {
