@@ -9,10 +9,10 @@ const soundDefinitions = {
   MISS: {
     src: [
       './sounds/scream-734376.wav',
+      './sounds/mk64_wario05.wav',
       './sounds/Evilhrte.wav',
       './sounds/Evilhrtf.wav',
       './sounds/Evilhrtj.wav',
-      './sounds/Evilhrtk.wav',
     ],
     pitchRange: [0.9, 1.3],
   },
@@ -39,7 +39,10 @@ const soundDefinitions = {
   MENU_BACK: './sounds/menu-back.wav',
   PLAYER_JOIN: './sounds/message.wav',
   PLAYER_LEAVE: './sounds/death.wav',
-  READY_SET_GO: './sounds/mk64_countdown.wav',
+  READY_SET_GO: {
+    src: './sounds/mk64_countdown.wav',
+    pitchRange: [1.189, 1.189],
+  },
 };
 
 sound.disableAutoPause = true;
