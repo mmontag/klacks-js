@@ -27,7 +27,7 @@ import { InputHandler, KEY_MAP, KEYS } from './input.js';
 import { assert, top } from './utils.js';
 import { VIRTUAL_WIDTH, updateResolution } from './resolution.js';
 
-const myStorage = sessionStorage;
+const myStorage = localStorage;
 
 // --- The Main Game Class ---
 class Game {
