@@ -1,4 +1,4 @@
-import { sound } from '@pixi/sound';
+import { sound, filters } from '@pixi/sound';
 
 const soundDefinitions = {
   OOH: './sounds/voice-ooh.wav',
@@ -143,9 +143,10 @@ class SoundShuffler {
   /**
    * Plays a sound by its alias.
    * @param {string} alias - The alias of the sound to play.
+   * @param {number|null} [volume=null] - Optional volume multiplier for this playback.
    * @returns {PIXI.sound.IMediaInstance | null} The sound instance that was played, or null if not found.
    */
-  play(alias) {
+  play(alias, volume = null, pan = 0) {
     const soundData = this.soundBank.get(alias);
     if (!soundData) {
       console.warn(`Sound with alias "${alias}" not found.`);
@@ -197,7 +198,12 @@ class SoundShuffler {
       soundInstance.speed = minPitch; // Ensure it's reset to the base pitch.
     }
 
-    // 4. Play the sound and return the instance.
+    // 4. Apply volume if specified.
+    if (volume != null) {
+      soundInstance.volume = volume * config.volume;
+    }
+
+    // 5. Play the sound and return the instance.
     return soundInstance.play();
   }
 }

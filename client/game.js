@@ -298,8 +298,15 @@ class Game {
     }
 
     this.renderer.render(this.state);
-    this.getLocalPlayer().board.soundsToPlay.forEach(s => sound.play(s));
-    this.getLocalPlayer().board.soundsToPlay.clear();
+
+    this.state.players.forEach((player, i) => {
+      const volume = player.isLocal ? 1.0 : 0.25;
+      // TODO: dedicated sound channel for each player
+      if (player.board) {
+        player.board.soundsToPlay.forEach(s => sound.play(s, volume));
+        player.board.soundsToPlay.clear();
+      }
+    });
 
     requestAnimationFrame(this.gameLoop);
   }
