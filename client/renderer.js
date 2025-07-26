@@ -593,9 +593,24 @@ export class Renderer {
 
     if (state.lineClearFreezeTime && state.lastLCPoints > 0) {
       this.ctx.textAlign = 'center';
+      const fontSize = 16 + Math.floor(state.lastLCPoints / 1000);
+      const jiggleAmount = Math.max(0, (state.lastLCPoints - 4000) / 500);
+      const jiggleX = Math.random() * jiggleAmount;
+      const jiggleY = Math.random() * jiggleAmount;
+      this.ctx.font = `${fontSize}px sans-serif`;
+      if (jiggleAmount >= 5 && this.lastJiggleX) {
+        const steps = 6;
+        for (let i = 1; i <= steps; i++) {
+          const jx = lerp(this.lastJiggleX, jiggleX, i/(steps+1));
+          const jy = lerp(this.lastJiggleY, jiggleY, i/(steps+1));
+          this.ctx.fillStyle = `rgba(34, 221, 68, ${i / (steps + 1)})`;
+          this.ctx.fillText(`+${state.lastLCPoints}`, this.xcenter + jx, TRACK_FRONT_Y + 50 + jy);
+        }
+      }
       this.ctx.fillStyle = '#22dd44';
-      this.ctx.font = '16px sans-serif';
-      this.ctx.fillText(`+${state.lastLCPoints}`, this.xcenter, TRACK_FRONT_Y + 50);
+      this.ctx.fillText(`+${state.lastLCPoints}`, this.xcenter + jiggleX, TRACK_FRONT_Y + 50 + jiggleY);
+      this.lastJiggleX = jiggleX;
+      this.lastJiggleY = jiggleY;
     }
   }
 
