@@ -19,7 +19,6 @@ export const TRACK_FRONT_Y = 144;
 export const TILE_WIDTH = TRACK_FRONT_WIDTH / N_LANES;
 export const BIN_TOTAL_HT = 96;
 export const BIN_WIDTH = 140;
-export const LIP_OFFSET = 12;
 export const PADDLE_HEIGHT = 10;
 export const PADDLE_WIDTH = TILE_WIDTH;
 export const TOSS_DEPTH = 8;

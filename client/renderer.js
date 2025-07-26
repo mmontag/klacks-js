@@ -456,21 +456,43 @@ export class Renderer {
     this.ctx.closePath();
   }
 
+  // TODO: replace the bin with SVG artwork
   drawBin() {
-    const x1 = this.xcenter - TRACK_FRONT_WIDTH / 2;
+    // Front edge of the track
+    const x0 = this.xcenter - TRACK_FRONT_WIDTH / 2;
     for (let y = 0; y < TRACK_FRONT_HEIGHT; ++y) {
       this.ctx.fillStyle = PALETTES.track[5][y % 8];
-      this.ctx.fillRect(x1, TRACK_FRONT_Y + y, TRACK_FRONT_WIDTH, 1);
+      this.ctx.fillRect(x0, TRACK_FRONT_Y + y, TRACK_FRONT_WIDTH, 2);
     }
+
+    // Track shadow at top of bin
     this.ctx.fillStyle = '#000';
     this.ctx.fillRect(this.xcenter - TRACK_FRONT_WIDTH / 2, TRACK_FRONT_Y + TRACK_FRONT_HEIGHT, TRACK_FRONT_WIDTH, BIN_TOTAL_HT - 81);
+
+    // Bin back wall
     this.ctx.fillStyle = '#222';
     this.ctx.fillRect(this.xcenter - BIN_WIDTH / 2, TRACK_FRONT_Y + BIN_TOTAL_HT - 80, BIN_WIDTH, 80);
-    for (let y = 0; y < 8; ++y) {
-      const sliverY = TRACK_FRONT_Y + BIN_TOTAL_HT + y * 3;
-      this.ctx.fillStyle = PALETTES.track[5][7 - y];
-      this.ctx.fillRect(this.xcenter - y - (2 + BIN_WIDTH / 2), sliverY, (BIN_WIDTH) + y * 2 + 4, 3);
-    }
+
+    // Bin floor
+    const x1 = BIN_WIDTH / 2;
+    const x2 = BIN_WIDTH / 2 + 8;
+    const y1 = TRACK_FRONT_Y + BIN_TOTAL_HT;
+    const y2 = TRACK_FRONT_Y + BIN_TOTAL_HT + 24;
+    const gradient = this.ctx.createLinearGradient(0, y1, 0, y2);
+    gradient.addColorStop(0.0, PALETTES.track[5][7]);
+    gradient.addColorStop(0.3, PALETTES.track[5][5]);
+    gradient.addColorStop(0.7, PALETTES.track[5][2]);
+    gradient.addColorStop(1.0, PALETTES.track[5][0]);
+    this.ctx.fillStyle = gradient;
+    this.ctx.beginPath();
+    this.ctx.moveTo(this.xcenter - x1, y1);
+    this.ctx.lineTo(this.xcenter + x1, y1);
+    this.ctx.lineTo(this.xcenter + x2, y2);
+    this.ctx.lineTo(this.xcenter - x2, y2);
+    this.ctx.closePath();
+    this.ctx.fill();
+
+    // Score/announce area
     this.ctx.fillStyle = '#111';
     this.ctx.fillRect(this.xcenter - TRACK_FRONT_WIDTH / 2 + 10, TRACK_FRONT_Y + 32, TRACK_FRONT_WIDTH - 20, 24);
     this.ctx.fillStyle = '#333';
