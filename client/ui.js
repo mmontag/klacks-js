@@ -258,12 +258,12 @@ const multiplayerPauseMenu = {
   title: 'Leave the game?',
   options: [
     {
-      label: 'Return to Game',
+      label: 'Continue',
       action: ACTIONS.POP_SCREEN,
     },
     {
-      label: 'Leave Game',
-      action: ACTIONS.QUIT_TO_MAIN_MENU,
+      label: 'Return to Lobby',
+      action: ACTIONS.RETURN_TO_LOBBY,
     },
   ],
 };

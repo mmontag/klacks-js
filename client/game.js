@@ -57,6 +57,7 @@ class Game {
         }
       ],
     };
+    window.Klax = this; // Exposed for debugging
 
     this.attachKeyHandlers();
     this.attachTouchHandlers();
@@ -229,6 +230,7 @@ class Game {
         p.board.lineClearFreezeTime = 3; // countdown to game start
         if (!p.isLocal) {
           p.board.suspended = true;
+          p.input = new InputHandler();
           p.buffer = [];
         }
       });
@@ -271,14 +273,14 @@ class Game {
       }));
     });
 
-    socket.on('winner', (data) => {
-      console.log(`${data.playerName} has won the match.`);
+    socket.on('game-summary', (data) => {
+      this.state.multiplayerSummary = data;
       this.pushScreen(MULTIPLAYER_SUMMARY_SCREEN);
     });
   }
 
   start() {
-    console.log("Klacks.js Initialized. Starting game loop.");
+    console.log("Starting game loop.");
     requestAnimationFrame(this.gameLoop);
   }
 
@@ -316,6 +318,8 @@ class Game {
 
     this.input.update();
     const topScreen = top(this.state.screenStack);
+    const localPlayer = this.getLocalPlayer();
+
     if (topScreen === GAMEPLAY_SCREEN && this.input.newKeys.has(KEYS.ESCAPE)) {
       sound.play('MENU_BACK');
       if (this.state.isMultiplayer) {
@@ -347,22 +351,17 @@ class Game {
     }
 
     if (this.state.isMultiplayer) {
-      const localPlayer = this.getLocalPlayer();
-      const remotePlayers = this.state.players.slice(1);
+      if (localPlayer.board.sentEndGame) return; // Already sent end game
+
       if (localPlayer.board.lives <= 0) {
-        // This is a no-op in multiplayer mode. Other players will continue.
-        // The renderer is responsible for showing the "Eliminated" state.
-      } else if (!remotePlayers.some(p => p.board.lives > 0)) {
-        console.log("You are the last player standing! You win!");
-        this.pushScreen(MULTIPLAYER_SUMMARY_SCREEN);
-        this.broker.send('winner');
+        localPlayer.board.sentEndGame = true;
+        this.broker.send('end-game', this.getLocalGameSummary());
       } else if (localPlayer.board.isGoalReached()) {
         console.log("Goal Achieved! Final Score:", localPlayer.board.score);
-        this.pushScreen(MULTIPLAYER_SUMMARY_SCREEN);
-        this.broker.send('winner');
+        localPlayer.board.sentEndGame = true;
+        this.broker.send('end-game', this.getLocalGameSummary());
       }
     } else {
-      const localPlayer = this.getLocalPlayer();
       if (localPlayer.board.lives <= 0) {
         console.log("Game Over! Final Score:", localPlayer.board.score);
         this.pushScreen(GAME_SUMMARY_SCREEN);
@@ -388,6 +387,15 @@ class Game {
   pushScreen(menuName, selectedIdx = 0) {
     assert(MENU_MAP[menuName], `Invalid menu name: ${menuName}`);
     this.state.screenStack.push({ menu: MENU_MAP[menuName], selectedIdx });
+  }
+
+  getLocalGameSummary() {
+    const localPlayer = this.getLocalPlayer();
+    return {
+      score: localPlayer.board.score,
+      bestChain: localPlayer.board.bestChain,
+      bestChainScore: localPlayer.board.bestChainScore,
+    };
   }
 
   handleAction(action, payload) {
@@ -458,6 +466,10 @@ class Game {
         break;
       case ACTIONS.RETURN_TO_LOBBY:
         if (this.broker) {
+          if (!this.getLocalPlayer().board.sentEndGame) {
+            this.getLocalPlayer().board.sentEndGame = true;
+            this.broker.send('end-game', this.getLocalGameSummary());
+          }
           // HACK: reconstruct the screen stack
           const lobbyScreen = this.getLocalPlayer().isHost ? LOBBY_HOST_SCREEN : LOBBY_SCREEN;
           this.state.screenStack = [
