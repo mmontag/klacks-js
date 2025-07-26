@@ -81,6 +81,25 @@ function drawGameSummary(ctx, { x, y, gameState }) {
   ctx.restore();
 }
 
+function drawMultiplayerGameSummary(ctx, { x, y, gameState }) {
+  const summary = gameState.multiplayerSummary;
+  const lastGame = summary.lastGame;
+  const winnerName = gameState.players.find(p => p.id === lastGame.winner)?.name;
+  const bestChainName = gameState.players.find(p => p.id === lastGame.bestChainPlayer)?.name;
+  const bestChainTotal = lastGame.bestChain * lastGame.bestChainScore;
+  const writer = new TextWriter(ctx, x, y);
+  writer.writeLine(`Winner!!! ${winnerName}`);
+  writer.writeLine(`  ${lastGame.score} points`);
+  if (bestChainName) {
+    writer.writeLine(`Best Chain: ${bestChainName}`);
+    writer.writeLine(`  ${bestChainTotal} points (${lastGame.bestChain} x ${lastGame.bestChainScore})`);
+  }
+  writer.writeLine('---------------------');
+  summary.totals.forEach(player => {
+    writer.writeLine(`${player.name}: ${player.wins || 0} wins, ${player.losses || 0} losses`);
+  });
+}
+
 const mainMenu = {
   title: 'KLAX REBORN',
   options: [
@@ -270,8 +289,8 @@ const gameSummaryScreen = {
 const multiplayerSummaryScreen = {
   title: 'Game Summary',
   content: {
-    renderFn: drawGameSummary,
-    height: 80,
+    renderFn: drawMultiplayerGameSummary,
+    height: 95,
   },
   options: [
     {
