@@ -85,6 +85,8 @@ export class BoardState {
     this.lastlc = { horizontals: [0, 0, 0], verticals: [0, 0, 0], diagonals: [0, 0, 0] };
     this.goalCount = 0;
     this.chain = 0;
+    this.bestChain = 0;
+    this.bestChainScore = 0;
     this.score = 0;
     this.tiles = 0;
     this.linesH = 0;

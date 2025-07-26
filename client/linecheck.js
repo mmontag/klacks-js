@@ -268,6 +268,11 @@ export function lineCheck(state) {
     state.lastLCPoints = pointsNow;
     addPoints(state, pointsNow * state.chain);
 
+    if (pointsNow > state.bestChainScore) {
+      state.bestChain = state.chain;
+      state.bestChainScore = pointsNow;
+    }
+
     if (pointsNow >= 70000 || state.chain >= 7)
       state.soundsToPlay.add('OUTSTANDING');
     else if (state.chain >= 6)
