@@ -30,6 +30,7 @@ import {
   VIRTUAL_HEIGHT,
   VIRTUAL_WIDTH,
 } from './resolution.js';
+import { KEYS } from './input.js';
 
 // --- Visual Asset Setup ---
 // These are kept module-scoped as they are stateless and only initialized once.
@@ -44,6 +45,8 @@ const BIN_DRAW_SCALE = LANE_WIDTH / TILE_WIDTH_IN_SPRITE;
 const BIN_TILE_SPRITE_WIDTH = 64;
 const BIN_TILE_SPRITE_SIZE = BIN_DRAW_SCALE * BIN_TILE_SPRITE_WIDTH;
 const BOARD_TILE_SPRITE_WIDTH = 72;
+const paddleStates = ['paddle', 'paddlered', 'paddletoss', 'paddleredtoss'];
+
 
 // --- Utility Functions (Stateless Helpers) ---
 
@@ -170,6 +173,7 @@ export class Renderer {
 
     players.forEach((player, i) => {
       if (!player.board) return; // Don't draw if a remote player's board hasn't been initialized.
+      const isTossing = player.input.keys.has(KEYS.TOSS);
       this.ctx.save();
       {
         this.ctx.translate(xPos[i], 0);
@@ -178,7 +182,7 @@ export class Renderer {
         this.drawTilesOnTrack(player.board, wildColor);
         this.drawTilesInBin(player.board, wildColor);
         this.drawHUD(player.board, player.name, player.isLocal, isMultiplayer);
-        this.drawPaddleAndTiles(player.board, wildColor);
+        this.drawPaddleAndTiles(player.board, wildColor, isTossing);
         if (isMultiplayer && player.board.lives <= 0) {
           this.drawTombstone(gameState);
         }
@@ -362,14 +366,17 @@ export class Renderer {
     const lanes = [2, 1, 0, 1, 2];
     const frames = [0, 1, 2, 3, 4, 5, 6, 7];
     const binHeights = [0, 1, 2, 3, 4];
+
     const loadAsset = (url) => this.loadAssetToCanvas(url, w, h, 0.5, 1);
 
     const tilePromises = lanes.map(x => frames.map(t => loadAsset(`./images/tiles/board${x}${t}.${ext}`)));
     const binPromises = lanes.map(x => binHeights.map(h => loadAsset(`./images/tiles/bin${h}${x}.${ext}`)));
+    const paddlePromises = lanes.map(x => paddleStates.map(s => loadAsset(`./images/paddle/${s}${x}.${ext}`)));
 
-    const [tileSprites, binSprites] = await Promise.all([
+    const [tileSprites, binSprites, paddleSprites] = await Promise.all([
       Promise.all(tilePromises.map(p => Promise.all(p))),
       Promise.all(binPromises.map(p => Promise.all(p))),
+      Promise.all(paddlePromises.map(p => Promise.all(p))),
     ]);
 
     const colors = PALETTES.tile.map(p => p[4]);
@@ -385,14 +392,15 @@ export class Renderer {
         return this.applyHorizontalFlip(this.applyMultiplyBlend(h, c));
       return this.applyMultiplyBlend(h, c);
     })));
+    // [x][s] = lane, state
+    ASSETS.paddleSprites = paddleSprites.map((x, i) => x.map(s => {
+      if (i === 0 || i === 1)
+        return this.applyHorizontalFlip(s);
+      return s;
+    }));
 
-    console.log("Tile sprites loaded.", ASSETS.tileAnimSprites, ASSETS.binSprites);
+    console.log("Sprites loaded.", ASSETS.tileAnimSprites, ASSETS.binSprites, ASSETS.paddleSprites);
   }
-
-  createAnimatedTileSprites() {
-
-  }
-
 
   createTileSprites() {
     const width = TILE_BASE_WIDTH, height = TILE_BASE_HEIGHT;
@@ -499,19 +507,23 @@ export class Renderer {
     this.ctx.fillRect(this.xcenter - TRACK_FRONT_WIDTH / 2 + 10, TRACK_FRONT_Y + 55, TRACK_FRONT_WIDTH - 20, 2);
   }
 
-  drawPaddleAndTiles(state, wildColor) {
+  drawPaddleAndTiles(state, wildColor, isTossing) {
     const ctx = this.ctx;
     const paddleRowWidth = TRACK_FRONT_WIDTH + 12;
     const paddleWidth = paddleRowWidth / N_LANES;
     const paddleDrawScale = paddleWidth / TILE_WIDTH_IN_SPRITE;
     const paddleX = this.xcenter - paddleRowWidth / 2 + state.paddleX * paddleWidth;
     const numTilesOnPaddle = countTilesOnPaddle(state);
-    const paddleY = TRACK_FRONT_Y + TRACK_FRONT_HEIGHT + 6 + TILE_STACK_OFFSET * numTilesOnPaddle;
+    const paddleY = TRACK_FRONT_Y + TRACK_FRONT_HEIGHT + TILE_STACK_OFFSET * (numTilesOnPaddle + 1);
 
-    ctx.fillStyle = '#cccccc';
-    ctx.fillRect(paddleX, paddleY, paddleWidth, PADDLE_HEIGHT);
-    ctx.fillStyle = '#999999';
-    ctx.fillRect(paddleX, paddleY + PADDLE_HEIGHT - 3, paddleWidth, 3);
+    let                        paddleState  = 'paddle';
+    if (numTilesOnPaddle >= 5) paddleState += 'red';
+    if (isTossing)             paddleState += 'toss';
+    const paddleSprite = ASSETS.paddleSprites[state.paddleX][paddleStates.indexOf(paddleState)];
+    console.log(state.paddleX, paddleState);
+    console.log(paddleSprite, ASSETS.paddleSprites);
+    let dstX = paddleX + (paddleWidth / 2) - BIN_TILE_ORIGIN_IN_SPRITE.x * paddleDrawScale;
+    ctx.drawImage(paddleSprite, dstX, paddleY - 19, BIN_TILE_SPRITE_SIZE, BIN_TILE_SPRITE_SIZE);
 
     let tileY = paddleY;
     for (let y = numTilesOnPaddle - 1; y >= 0; y--) {
@@ -519,7 +531,6 @@ export class Renderer {
       if (tileColor === WILD_COLOR) tileColor = wildColor;
 
       const sprite = ASSETS.binSprites[tileColor][state.paddleX][4];
-      let dstX = paddleX + (paddleWidth / 2) - BIN_TILE_ORIGIN_IN_SPRITE.x * paddleDrawScale;
       let dstY = tileY - 54 * paddleDrawScale;
 
       if (sprite) ctx.drawImage(sprite, dstX, dstY, BIN_TILE_SPRITE_SIZE, BIN_TILE_SPRITE_SIZE);

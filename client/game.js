@@ -54,6 +54,7 @@ class Game {
           isLocal: true,
           isHost: false,
           board: new BoardState(),
+          input: this.input,
         }
       ],
     };
