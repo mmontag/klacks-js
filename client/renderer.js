@@ -3,6 +3,7 @@ import {
   BIN_HEIGHT,
   BIN_TOTAL_HT,
   BIN_WIDTH,
+  COLORS,
   GOALS,
   LINE_CLEAR_FLICKER,
   N_COLORS,
@@ -22,7 +23,7 @@ import {
 } from './constants.js';
 import { countTilesOnPaddle } from './simulator.js';
 import { GAMEPLAY_SCREEN } from './ui.js';
-import { makecol, lerp, top, outsideIn } from './utils.js';
+import { makecol, lerp, top, outsideIn, loadAssetToCanvas } from './utils.js';
 import {
   offsetX,
   offsetY,
@@ -197,7 +198,7 @@ export class Renderer {
   drawMenuBox(menuState, gameState) {
     const { ticks } = gameState;
     const { menu, selectedIdx } = menuState;
-    const lineHeight = 12, menuMargin = 24;
+    const lineHeight = 14, menuMargin = 24;
 
     // Check if the content block should be displayed based on the `showWhen` property.
     const content = menu.content;
@@ -220,7 +221,7 @@ export class Renderer {
 
     const paddedContentHeight = contentHeight > 0 && menu.options.length > 0 ? contentHeight + menuMargin : contentHeight;
     const menuHeight = paddedContentHeight + menu.options.length * lineHeight + menuMargin * 2;
-    const menuWidth = VIRTUAL_WIDTH * 0.75;
+    const menuWidth = Math.min(VIRTUAL_WIDTH * 0.85, 288);
     const menuLeft = (VIRTUAL_WIDTH - menuWidth) / 2;
     const menuTop = (VIRTUAL_HEIGHT - menuHeight) / 2;
 
@@ -229,15 +230,17 @@ export class Renderer {
     this.ctx.fillRect(menuLeft, menuTop, menuWidth, menuHeight);
 
     // Draw decorations and title.
-    this.ctx.font = '22px Montserrat, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    const menuTitleWidth = this.ctx.measureText(menu.title).width;
-    this.ctx.fillStyle = '#000c';
-    this.ctx.fillRect(menuLeft, menuTop - 30, menuTitleWidth + 8, 30);
-    this.ctx.fillStyle = '#fff';
-    this.ctx.fillText(menu.title, menuLeft, menuTop - 8);
+    if (menu.title) {
+      this.ctx.font = '22px Montserrat, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      const menuTitleWidth = this.ctx.measureText(menu.title).width;
+      this.ctx.fillStyle = '#000c';
+      this.ctx.fillRect(menuLeft, menuTop - 30, menuTitleWidth + 8, 30);
+      this.ctx.fillStyle = '#fff';
+      this.ctx.fillText(menu.title, menuLeft, menuTop - 8);
+    }
     this.ctx.font = '12px monospace';
     this.ctx.lineWidth = 2;
-    this.ctx.strokeStyle = '#a00';
+    this.ctx.strokeStyle = COLORS.MENU_BORDER;
     this.ctx.strokeRect(menuLeft, menuTop, menuWidth, menuHeight);
 
     // Draw custom content block if it should be shown.
@@ -261,13 +264,13 @@ export class Renderer {
 
     menu.options.forEach((option, i) => {
       if (i === selectedIdx) {
-        this.ctx.fillStyle = '#f00';
+        this.ctx.fillStyle = COLORS.MENU_INDICATOR;
         this.ctx.beginPath();
         // Calculate indicator position based on the writer's current Y.
-        this.ctx.arc(optionsWriter.x - 9, optionsWriter.y - (lineHeight / 2) + 1, 3.5, 0, Math.PI * 2);
+        this.ctx.arc(optionsWriter.x - 9, optionsWriter.y - (lineHeight / 2) + 3, 3.5, 0, Math.PI * 2);
         this.ctx.fill();
-        this.ctx.fillStyle = '#fff';
       }
+      this.ctx.fillStyle = COLORS.MENU_ITEM_TEXT;
       optionsWriter.writeLine(option.label);
     });
   }
@@ -303,27 +306,6 @@ export class Renderer {
         );
       }
     }
-  }
-
-  /**
-   * Loads an image from a URL and draws it onto a new OffscreenCanvas. Scaled to fit.
-   * @param {string} url The URL of the image to load.
-   * @param {number} width The width of the target canvas.
-   * @param {number} height The height of the target canvas.
-   * @returns {Promise<OffscreenCanvas>} A promise that resolves with the canvas.
-   */
-  loadAssetToCanvas(url, width, height) {
-    return new Promise((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = new OffscreenCanvas(width, height);
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas);
-      };
-      img.onerror = (err) => reject(err);
-      img.src = url;
-    });
   }
 
   /**
@@ -367,7 +349,7 @@ export class Renderer {
     const frames = [0, 1, 2, 3, 4, 5, 6, 7];
     const binHeights = [0, 1, 2, 3, 4];
 
-    const loadAsset = (url) => this.loadAssetToCanvas(url, w, h, 0.5, 1);
+    const loadAsset = (url) => loadAssetToCanvas(url, w, h);
 
     const tilePromises = lanes.map(x => frames.map(t => loadAsset(`./images/tiles/board${x}${t}.${ext}`)));
     const binPromises = lanes.map(x => binHeights.map(h => loadAsset(`./images/tiles/bin${h}${x}.${ext}`)));
@@ -520,8 +502,6 @@ export class Renderer {
     if (numTilesOnPaddle >= 5) paddleState += 'red';
     if (isTossing)             paddleState += 'toss';
     const paddleSprite = ASSETS.paddleSprites[state.paddleX][paddleStates.indexOf(paddleState)];
-    console.log(state.paddleX, paddleState);
-    console.log(paddleSprite, ASSETS.paddleSprites);
     let dstX = paddleX + (paddleWidth / 2) - BIN_TILE_ORIGIN_IN_SPRITE.x * paddleDrawScale;
     ctx.drawImage(paddleSprite, dstX, paddleY - 19, BIN_TILE_SPRITE_SIZE, BIN_TILE_SPRITE_SIZE);
 
