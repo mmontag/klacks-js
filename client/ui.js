@@ -1,5 +1,6 @@
 import { GOALS } from './constants.js';
 import { TextWriter } from './renderer.js';
+import { loadAssetToCanvas } from './utils.js';
 
 export const ACTIONS = {
   PUSH_SCREEN: 'pushScreen',
@@ -15,7 +16,9 @@ export const ACTIONS = {
   START_MULTIPLAYER_GAME: 'startMultiplayerGame',
   EDIT_PLAYER_NAME: 'editPlayerName',
 };
-
+import {
+  VIRTUAL_WIDTH,
+} from './resolution.js';
 export const GAMEPLAY_SCREEN = 'gameplayScreen'; // A sentinel for gameplay mode
 export const MAIN_MENU = 'mainMenu';
 export const PAUSE_MENU = 'pauseMenu';
@@ -29,6 +32,10 @@ export const MULTIPLAYER_PAUSE_MENU = 'multiplayerPauseMenu';
 export const GAME_SUMMARY_SCREEN = 'gameSummaryScreen';
 export const MULTIPLAYER_SUMMARY_SCREEN = 'multiplayerSummaryScreen';
 
+const MENU_ASSETS = { logo: null };
+
+loadMenuAssets();
+
 /**
  * A custom render function for the multiplayer lobby screen.
  * This is called by the Renderer to draw the player list.
@@ -41,21 +48,17 @@ function drawLobby(ctx, { x, y, gameState }) {
   const { players } = gameState;
   const { isHost } = players[0];
   ctx.save();
-  const lineHeight = 16;
-  let currentY = y + lineHeight; // Start drawing below the top margin.
 
   ctx.font = '12px monospace';
+  const writer = new TextWriter(ctx, x, y, 14);
   if (isHost) {
-    ctx.fillText('Waiting for players... (You are the host)', x, currentY);
+    writer.writeLine('Waiting for players...');
+    writer.writeLine('(You are the host)\n');
   } else {
-    ctx.fillText('Waiting for host to start game...', x, currentY);
+    writer.writeLine('Waiting for host to start...');
   }
-  currentY += lineHeight * 1.5; // Add extra space
-
-  ctx.font = '14px monospace';
   players.forEach((player, i) => {
-    ctx.fillText(`${i + 1}. ${player.name}`, x, currentY);
-    currentY += lineHeight;
+    writer.writeLine(`${i + 1}. ${player.name}`);
   });
   ctx.restore();
 }
@@ -100,8 +103,27 @@ function drawMultiplayerGameSummary(ctx, { x, y, gameState }) {
   });
 }
 
+function drawTitleScreen(ctx, { x, y, menu }) {
+  const xcenter = VIRTUAL_WIDTH / 2;
+  const logo = MENU_ASSETS.logo;
+  const logoW = 200;
+  const logoH = logo.height * (logoW / logo.width);
+  // ctx.save();
+  ctx.drawImage(logo, xcenter - logoW / 2, 20, logoW, logoH);
+  // ctx.restore();
+}
+
+async function loadMenuAssets() {
+  // MENU_ASSETS.logo = await loadAssetToCanvas('./images/klax-logo.svg', 852, 400);
+  MENU_ASSETS.logo = await loadAssetToCanvas('./images/klax-reborn.svg', 460, 280);
+  console.log('Menu assets loaded.', MENU_ASSETS);
+}
+
 const mainMenu = {
-  title: 'KLAX REBORN',
+  content: {
+    renderFn: drawTitleScreen,
+    height: 20,
+  },
   options: [
     {
       label: 'Single Player Game',
@@ -125,7 +147,7 @@ const gameSelectMenu = {
   title: 'Select Mode',
   options: [
     {
-      label: '100 Tiles (Experts ONLY)',
+      label: '100 Tiles (Medium)',
       action: ACTIONS.START_GAME,
       payload: {
         goalType: GOALS.TILES,
@@ -134,7 +156,7 @@ const gameSelectMenu = {
       },
     },
     {
-      label: '1000 Points (Easy Street)',
+      label: '1000 Points (Easy)',
       action: ACTIONS.START_GAME,
       payload: {
         goalType: GOALS.POINTS,
@@ -143,7 +165,7 @@ const gameSelectMenu = {
       },
     },
     {
-      label: '100000 Points Sudden Death (One Life)',
+      label: '100000 Points, One Life',
       action: ACTIONS.START_GAME,
       payload: {
         goalType: GOALS.POINTS,
