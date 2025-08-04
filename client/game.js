@@ -67,14 +67,6 @@ class Game {
       if (this.broker) this.broker.close(); // will trigger 'disconnect' event on the server
     });
 
-    window.addEventListener('blur', () => {
-      sound.volumeAll = 0.05;
-    });
-
-    window.addEventListener('focus', () => {
-      sound.volumeAll = 1.0;
-    });
-
     const resizeObserver = new ResizeObserver(entries => {
       for (let entry of entries) {
         const dpr = window.devicePixelRatio || 1;
@@ -244,6 +236,7 @@ class Game {
     });
 
     socket.on('input', (data) => {
+      if (data.playerId === this.getLocalPlayer().id) return; // Don't process our own commands
       const player = this.state.players.find(p => p.id === data.playerId);
       if (player && player.buffer) {
         player.buffer.push(data);
@@ -371,7 +364,11 @@ class Game {
       const message = buffer[0];
       if (message.tick <= currentTick) {
         buffer.shift();
-        input.send(message.event);
+        if (message.event.type === 'FORFEIT') {
+          input.commands.push(message.event);
+        } else {
+          input.send(message.event);
+        }
       } else {
         break;
       }
@@ -460,10 +457,22 @@ class Game {
         break;
       case ACTIONS.RETURN_TO_LOBBY:
         if (this.broker) {
-          if (!this.getLocalPlayer().board.sentEndGame) {
-            this.getLocalPlayer().board.sentEndGame = true;
-            this.broker.send('end-game', this.getLocalGameSummary());
+          const localBoard = this.getLocalPlayer().board;
+
+          // Simulation in-band message for the tombstone
+          if (localBoard.isPlaying()) {
+            this.broker.send('input', {
+              tick: localBoard.tick,
+              event: { type: 'FORFEIT' },
+            });
           }
+
+          // Out-of-band message reporting the final score to the server
+          if (!localBoard.sentEndGame) {
+            this.broker.send('end-game', this.getLocalGameSummary());
+            localBoard.sentEndGame = true;
+          }
+
           // HACK: reconstruct the screen stack
           const lobbyScreen = this.getLocalPlayer().isHost ? LOBBY_HOST_SCREEN : LOBBY_SCREEN;
           this.state.screenStack = [

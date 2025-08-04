@@ -32,6 +32,14 @@ export class InputHandler {
     this.dasDir = null;
     this.dasCharge = 0;
     this.dasKeys = new Set();
+    // Non-player events are modeled as "commands."
+    // These are events that influence the game simulation, but are not keyboard inputs.
+    // The current model is provisional and nomenclature subject to change.
+    // Perhaps input should be modeled as a specialized type of command.
+    // Or perhaps there need not be a distinction at all.
+    // The only command for now is 'FORFEIT', but could also be used for the
+    // 'poison tile' (inject a black tile in the opponent tile sequence).
+    this.commands = [];
   }
 
   send(event) {

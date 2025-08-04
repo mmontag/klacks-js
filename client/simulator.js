@@ -218,6 +218,14 @@ export function advanceBoard(board, input, timestep) {
   if (board.phase !== PHASES.P2_PLAYING) return;
   board.tick++;
 
+  // Process non-input commands
+  for (const command of input.commands) {
+    if (command.type === 'FORFEIT') {
+      board.lives = 0;
+    }
+  }
+  input.commands = []; // Clear commands after processing
+
   shiftPaddle(board, input);
   if (input.newKeys.has(KEYS.DROP)) dropTileInBin(board);
   if (input.newKeys.has(KEYS.TOSS)) tossTileToTrack(board);
