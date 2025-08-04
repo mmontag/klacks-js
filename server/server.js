@@ -137,67 +137,7 @@ io.on('connection', (socket) => {
     room.currentMatchResults = room.currentMatchResults || {};
     room.currentMatchResults[socket.playerId] = data;
 
-    const numFinished = Object.keys(room.currentMatchResults).length;
-    const totalPlayers = room.players.length;
-
-    if (numFinished >= totalPlayers) {
-      // All players have finished, determine the winner
-      const results = room.currentMatchResults;
-      let winner = null;
-      let maxScore = -1;
-      let maxBestChainScore = 0;
-      let maxBestChain = 0;
-      let bestChainPlayer = null;
-
-      for (const playerId in results) {
-        const result = results[playerId];
-        if (result.score > maxScore) {
-          maxScore = result.score;
-          winner = playerId;
-        }
-        if (result.bestChain * result.bestChainScore > maxBestChain * maxBestChainScore) {
-          maxBestChainScore = result.bestChainScore;
-          maxBestChain = result.bestChain;
-          bestChainPlayer = playerId;
-        }
-      }
-
-      // Update the running totals for each player
-      room.players.forEach(player => {
-        if (winner === player.id) {
-          player.wins = (player.wins || 0) + 1;
-        } else {
-          player.losses = (player.losses || 0) + 1;
-        }
-      });
-
-      const summary = {
-        lastGame: {
-          winner: winner,
-          score: maxScore,
-          bestChainPlayer: bestChainPlayer,
-          bestChain: maxBestChain,
-          bestChainScore: maxBestChainScore,
-        },
-        totals: room.players.map(p => ({
-          id: p.id,
-          name: p.name,
-          wins: p.wins || 0,
-          losses: p.losses || 0,
-        })),
-      };
-      console.log('Emitting game summary...');
-      console.log(summary);
-
-      // Clear current match results for next game
-      room.currentMatchResults = {};
-      // Broadcast the winner to all players in the room, along with current running totals
-      io.to(socket.roomId).emit('game-summary', summary);
-      // Clear config to allow rejoining
-      room.config = null;
-      // Broadcast updated room list
-      io.emit('room-list', getRoomListPayload());
-    }
+    endGameIfAllPlayersFinished(room, socket.roomId);
   });
 
   // --- Disconnection Handling ---
@@ -208,6 +148,73 @@ io.on('connection', (socket) => {
 });
 
 // --- Helper Functions ---
+
+function endGameIfAllPlayersFinished(room, roomId) {
+  if (!room || !room.currentMatchResults) return;
+
+  const numFinished = Object.keys(room.currentMatchResults).length;
+  const totalPlayers = room.players.length;
+
+  if (numFinished >= totalPlayers) {
+    // All players have finished, determine the winner
+    const results = room.currentMatchResults;
+    let winner = null;
+    let maxScore = -1;
+    let maxBestChainScore = 0;
+    let maxBestChain = 0;
+    let bestChainPlayer = null;
+
+    for (const playerId in results) {
+      const result = results[playerId];
+      if (result.score > maxScore) {
+        maxScore = result.score;
+        winner = playerId;
+      }
+      if (result.bestChain * result.bestChainScore > maxBestChain * maxBestChainScore) {
+        maxBestChainScore = result.bestChainScore;
+        maxBestChain = result.bestChain;
+        bestChainPlayer = playerId;
+      }
+    }
+
+    // Update the running totals for each player
+    room.players.forEach(player => {
+      if (winner === player.id) {
+        player.wins = (player.wins || 0) + 1;
+      } else {
+        player.losses = (player.losses || 0) + 1;
+      }
+    });
+
+    const summary = {
+      lastGame: {
+        winner: winner,
+        score: maxScore,
+        bestChainPlayer: bestChainPlayer,
+        bestChain: maxBestChain,
+        bestChainScore: maxBestChainScore,
+      },
+      totals: room.players.map(p => ({
+        id: p.id,
+        name: p.name,
+        wins: p.wins || 0,
+        losses: p.losses || 0,
+      })),
+    };
+    console.log('Emitting game summary...');
+    console.log(summary);
+
+    // Clear current match results for next game
+    room.currentMatchResults = {};
+    // Broadcast the winner to all players in the room, along with current running totals
+    io.to(roomId).emit('game-summary', summary);
+    // Clear config to allow rejoining
+    room.config = null;
+    // Broadcast updated room list
+    io.emit('room-list', getRoomListPayload());
+  }
+}
+
 function handleJoinRoom(socket, roomId, callback) {
   const room = rooms[roomId];
   socket.join(roomId);
