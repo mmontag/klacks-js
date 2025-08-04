@@ -184,7 +184,7 @@ export class Renderer {
         this.drawTilesInBin(player.board, wildColor);
         this.drawHUD(player.board, player.name, player.isLocal, isMultiplayer);
         this.drawPaddleAndTiles(player.board, wildColor, isTossing);
-        if (isMultiplayer && player.board.lives <= 0) {
+        if (isMultiplayer && player.board.isEnded()) {
           this.drawTombstone(gameState);
         }
       }

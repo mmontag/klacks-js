@@ -19,7 +19,7 @@ import {
   ROOM_LIST_MENU,
 } from './ui.js';
 import { advanceBoard, BoardState } from './simulator.js';
-import { SIMULATION_TIMESTEP } from './constants.js';
+import { PHASES, SIMULATION_TIMESTEP } from './constants.js';
 import { NetBroker } from './broker.js';
 import { Renderer } from './renderer.js';
 import sound from './audio.js';
@@ -230,7 +230,7 @@ class Game {
         p.board = new BoardState(config);
         p.board.lineClearFreezeTime = 3; // countdown to game start
         if (!p.isLocal) {
-          p.board.suspended = true;
+          p.board.phase = PHASES.P1_WAITING;
           p.input = new InputHandler();
           p.buffer = [];
         }
@@ -238,7 +238,7 @@ class Game {
       // Delayed start to absorb network jitter
       setTimeout(() => {
         this.state.players.forEach(p => {
-          if (!p.isLocal) p.board.suspended = false;
+          if (!p.isLocal) p.board.phase = PHASES.P2_PLAYING;
         });
       }, 250);
     });
@@ -340,7 +340,8 @@ class Game {
     }
 
     for (const player of this.state.players) {
-      if (!player.board || player.board.suspended) continue;
+      // This is disabled because we now check inside advanceBoard().
+      // if (!player.board || player.board.suspended) continue;
       
       if (player.isLocal) {
         advanceBoard(player.board, this.input, timestep);
@@ -352,22 +353,14 @@ class Game {
     }
 
     if (this.state.isMultiplayer) {
-      if (localPlayer.board.sentEndGame) return; // Already sent end game
-
-      if (localPlayer.board.lives <= 0) {
-        localPlayer.board.sentEndGame = true;
-        this.broker.send('end-game', this.getLocalGameSummary());
-      } else if (localPlayer.board.isGoalReached()) {
-        console.log("Goal Achieved! Final Score:", localPlayer.board.score);
+      if (localPlayer.board.isEnded() && !localPlayer.board.sentEndGame) {
         localPlayer.board.sentEndGame = true;
         this.broker.send('end-game', this.getLocalGameSummary());
       }
     } else {
-      if (localPlayer.board.lives <= 0) {
+      // We could make a distinction here between lives == 0 and isGoalReached().
+      if (localPlayer.board.isEnded()) {
         console.log("Game Over! Final Score:", localPlayer.board.score);
-        this.pushScreen(GAME_SUMMARY_SCREEN);
-      } else if (localPlayer.board.isGoalReached()) {
-        console.log("Goal Achieved! Final Score:", localPlayer.board.score);
         this.pushScreen(GAME_SUMMARY_SCREEN);
       }
     }
