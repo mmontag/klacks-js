@@ -15,6 +15,7 @@ import {
   N_COLORS_DEFAULT,
   TRACK_DEPTH,
   BIN_HEIGHT,
+  PHASES,
 } from './constants.js';
 import { KEYS } from './input.js';
 
@@ -63,6 +64,14 @@ export class BoardState {
     return this.goalCount >= this.goalTarget;
   }
 
+  isPlaying() {
+    return this.phase === PHASES.P2_PLAYING;
+  }
+
+  isEnded() {
+    return this.phase === PHASES.P3_ENDED;
+  }
+
   reset(config = this.config) {
     this.seed = config.seed ?? Date.now();
     this.lives = config.lives ?? N_INITIAL_LIVES;
@@ -70,8 +79,8 @@ export class BoardState {
     this.nColors = config.nColors ?? N_COLORS_DEFAULT;
     this.goalType = config.goalType ?? GOALS.MARATHON;
     this.goalTarget = config.goalTarget ?? 0;
-    this.suspended = config.suspended ?? false;
 
+    this.phase = PHASES.P2_PLAYING;
     this.tick = 0;
     this.progress = 0;
     this.densityCounter = 255;
@@ -171,7 +180,6 @@ function tilesForwardBy1(state) {
     if (!tryCatching(state)) {
       state.lives--;
       state.soundsToPlay.add('MISS');
-      if (state.lives <= 0) state.suspended = true;
     }
   }
 
@@ -207,6 +215,7 @@ function tilesForwardTo(state, new_progress) {
  * @param {number} timestep The duration of the simulation step.
  */
 export function advanceBoard(board, input, timestep) {
+  if (board.phase !== PHASES.P2_PLAYING) return;
   board.tick++;
 
   shiftPaddle(board, input);
@@ -223,5 +232,10 @@ export function advanceBoard(board, input, timestep) {
     let speed = FRETS_PER_SECOND;
     if (input.keys.has(KEYS.FASTER)) speed *= 4;
     tilesForwardTo(board, board.progress + speed * timestep);
+  }
+
+  // Check for game over conditions
+  if (board.lives <= 0 || board.isGoalReached()) {
+    board.phase = PHASES.P3_ENDED;
   }
 }

@@ -46,6 +46,12 @@ export const GOALS = {
   HORIZONTALS: 'Horizontals',
 };
 
+export const PHASES = {
+  P1_WAITING: 'waiting',
+  P2_PLAYING: 'playing',
+  P3_ENDED: 'ended',
+}
+
 const YELLOW = '#FEFE23';
 const GREEN = '#36F033';
 const RED = '#FE4203';
@@ -53,7 +59,7 @@ const PINK = '#FE5CBE';
 const WHITE = '#F5F5F5';
 
 export const COLORS = {
-  MENU_BORDER: YELLOW,
-  MENU_INDICATOR: YELLOW,
+  MENU_BORDER: RED,
+  MENU_INDICATOR: RED,
   MENU_ITEM_TEXT: WHITE,
 }
