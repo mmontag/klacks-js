@@ -43,6 +43,7 @@ const soundDefinitions = {
     src: './sounds/mk64_countdown.wav',
     pitchRange: [1.189, 1.189],
   },
+  POISON_TILE: './sounds/Exorcism.wav',
 };
 
 sound.disableAutoPause = true;
