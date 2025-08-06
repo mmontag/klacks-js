@@ -202,7 +202,8 @@ class Game {
         isHost: false,
         board: null,
         input: new InputHandler(),
-        buffer: [],
+        inputQueue: [],
+        commandQueue: [],
       });
     });
 
@@ -224,7 +225,8 @@ class Game {
         if (!p.isLocal) {
           p.board.phase = PHASES.P1_WAITING;
           p.input = new InputHandler();
-          p.buffer = [];
+          p.inputQueue = [];
+          p.commandQueue = [];
         }
       });
       // Delayed start to absorb network jitter
@@ -238,8 +240,8 @@ class Game {
     socket.on('input', (data) => {
       if (data.playerId === this.getLocalPlayer().id) return; // Don't process our own commands
       const player = this.state.players.find(p => p.id === data.playerId);
-      if (player && player.buffer) {
-        player.buffer.push(data);
+      if (player && player.inputQueue) {
+        player.inputQueue.push(data);
       }
     });
 
@@ -274,13 +276,9 @@ class Game {
 
     socket.on('game-command', (command) => {
       console.log('Received game-command:', command);
-      if (command.type === 'POISON_TILE') {
-        for (const targetId of command.targets) {
-          const player = this.state.players.find(p => p.id === targetId);
-          if (player) {
-            player.input.commands.push({ type: 'POISON_TILE' });
-          }
-        }
+      for (const targetId of command.targets) {
+        const player = this.state.players.find(p => p.id === targetId);
+        player?.commandQueue.push(command);
       }
     });
   }
@@ -324,12 +322,10 @@ class Game {
     if (!player.isLocal) return;
     if (!this.state.isMultiplayer) return;
 
-    // Emit "game events". For example, a klax of 4 tiles triggers a
-    // "game-command" that causes other players to receive a poison tile.
-    // TODO: add tick to the game-event.
     for (const event of player.board.events) {
-      console.log('Sending game-event:', event);
-      this.broker.send('game-event', event);
+      const message = { ...event, tick: player.board.tick };
+      console.log('Sending event:', message);
+      this.broker.send('game-event', message);
     }
     player.board.events = [];
   }
@@ -363,10 +359,11 @@ class Game {
       // This is disabled because we now check inside advanceBoard().
       // if (!player.board || player.board.suspended) continue;
       
+      this.applyCommandQueue(player.commandQueue, player.input, player.board.tick);
       if (player.isLocal) {
         advanceBoard(player.board, this.input, timestep);
       } else {
-        this.applyBufferToInput(player.buffer, player.input, player.board.tick);
+        this.applyInputQueue(player.inputQueue, player.input, player.board.tick);
         player.input.update();
         advanceBoard(player.board, player.input, timestep);
       }
@@ -387,16 +384,33 @@ class Game {
     }
   }
 
-  applyBufferToInput(buffer, input, currentTick) {
-    while (buffer.length > 0) {
-      const message = buffer[0];
+  // inputQueue -> input
+  applyInputQueue(inputQueue, input, currentTick) {
+    while (inputQueue.length > 0) {
+      const message = inputQueue[0];
       if (message.tick <= currentTick) {
-        buffer.shift();
+        inputQueue.shift();
         if (message.event.type === 'FORFEIT') {
           input.commands.push(message.event);
         } else {
           input.send(message.event);
         }
+      } else {
+        break;
+      }
+    }
+  }
+
+  // commandQueue -> input.commands
+  applyCommandQueue(commandQueue, input, currentTick) {
+    while (commandQueue.length > 0) {
+      const command = commandQueue[0];
+      if (command.tick <= currentTick) {
+        commandQueue.shift();
+        // The commands are bolted on to the input. It's just another array.
+        // We move commands from one array to another when the tick has elapsed.
+        // Once they move into this array, they are handled immediately in advanceBoard.
+        input.commands.push(command);
       } else {
         break;
       }
@@ -515,7 +529,7 @@ class Game {
           // Make sure the config includes a shared seed
           const seed = Date.now() % 10000;
           // We don't switch screens here; we wait for the 'start-game' broadcast
-          this.broker.send('start-game', { config: { seed } });
+          this.broker.send('start-game', { config: { seed, lives: 100 } });
         }
         break;
       case ACTIONS.EXIT_MULTIPLAYER:
