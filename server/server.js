@@ -130,6 +130,26 @@ io.on('connection', (socket) => {
     }
   });
 
+  // Server mediated cross-player interaction "game events".
+  // See linecheck.js near line 240.
+  socket.on('game-event', (event) => {
+    const room = rooms[socket.roomId];
+    if (!room) return;
+
+    if (event.type === 'klax' && event.size >= 4) {
+      const targets = room.players
+        .filter(p => p.id !== socket.playerId)
+        .map(p => p.id);
+
+      if (targets.length > 0) {
+        io.to(socket.roomId).emit('game-command', {
+          type: 'POISON_TILE',
+          targets: targets,
+        });
+      }
+    }
+  });
+
   // The server waits to receive an 'end-game' event from all players before emitting the winner event
   socket.on('end-game', (data) => {
     const room = rooms[socket.roomId];
