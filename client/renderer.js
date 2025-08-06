@@ -23,7 +23,7 @@ import {
 } from './constants.js';
 import { countTilesOnPaddle } from './simulator.js';
 import { GAMEPLAY_SCREEN } from './ui.js';
-import { makecol, lerp, top, outsideIn, loadAssetToCanvas } from './utils.js';
+import { makecol, lerp, top, outsideIn, loadAssetToCanvas, assert } from './utils.js';
 import {
   offsetX,
   offsetY,
@@ -99,7 +99,6 @@ export class Renderer {
 
     // Initialize palettes and sprites once on creation.
     this.setupPalettes();
-    this.createTileSprites();
     this.loadTileSprites();
   }
 
@@ -291,20 +290,27 @@ export class Renderer {
     }
 
     const tileColors = [
-      [0, 0, 0], [3, 0, 0], [3, 1.67, 0], [3, 3, 0], [0, 2.67, 0.5], [0, 1, 3],
-      [2, 0, 3], [0, 3, 3], [3, 3, 3], [0, 2, 0], [2, 2, 2],
+      [0,   0,   0],   // 0
+      [3,   0,   0],   // 1
+      [3,   1.7, 0],   // 2
+      [3,   3,   0],   // 3
+      [0,   2.7, 0.5], // 4
+      [0,   1,   3],   // 5
+      [2,   0,   3],   // 6
+      [0,   3,   3],   // 7
+      [3,   3,   3],   // 8
+      [0,   2,   0],   // 9
+      [1.5, 1.5, 1.5], // 10
     ];
-    const tileBlacklevel = [0, 0, 0, 0, 102];
-    const tileGain = [17 * 2, 17 * 3, 17 * 4, 17 * 5, 17 * 3];
-    for (let color = 0; color < N_COLORS; color++) {
-      PALETTES.tile[color] = [];
-      for (let z = 0; z < 5; ++z) {
-        PALETTES.tile[color][z + 1] = makecol(
-          (tileBlacklevel[z] + tileGain[z] * tileColors[color][0]),
-          (tileBlacklevel[z] + tileGain[z] * tileColors[color][1]),
-          (tileBlacklevel[z] + tileGain[z] * tileColors[color][2])
-        );
-      }
+    assert(tileColors.length === N_COLORS);
+    const tileBlacklevel = 0;
+    const tileGain = 17 * 5;
+    for (let color = 0; color < tileColors.length; color++) {
+      PALETTES.tile[color] = makecol(
+        (tileBlacklevel + tileGain * tileColors[color][0]),
+        (tileBlacklevel + tileGain * tileColors[color][1]),
+        (tileBlacklevel + tileGain * tileColors[color][2])
+      );
     }
   }
 
@@ -361,7 +367,7 @@ export class Renderer {
       Promise.all(paddlePromises.map(p => Promise.all(p))),
     ]);
 
-    const colors = PALETTES.tile.map(p => p[4]);
+    const colors = PALETTES.tile;
     // [c][x][t] = color, lane, frame #
     ASSETS.tileAnimSprites = colors.map(c => tileSprites.map((x, i) => x.map(t => {
       if (i === 0 || i === 1)
@@ -382,28 +388,6 @@ export class Renderer {
     }));
 
     console.log("Sprites loaded.", ASSETS.tileAnimSprites, ASSETS.binSprites, ASSETS.paddleSprites);
-  }
-
-  createTileSprites() {
-    const width = TILE_BASE_WIDTH, height = TILE_BASE_HEIGHT;
-    const diff = height - TILE_STACK_OFFSET;
-    for (let c = 0; c < N_COLORS; c++) {
-      const canvas = new OffscreenCanvas(width, height);
-      const ctx = canvas.getContext('2d');
-      const palette = PALETTES.tile[c];
-      ctx.fillStyle = palette[4];
-      ctx.fillRect(0, diff, width, TILE_STACK_OFFSET);
-      const topFace = new Path2D();
-      topFace.moveTo(0, diff);
-      topFace.lineTo(width, diff);
-      topFace.lineTo(width - diff, 0);
-      topFace.lineTo(diff, 0);
-      topFace.closePath();
-      ctx.fillStyle = palette[2];
-      ctx.fill(topFace);
-      ctx.fillRect(0, height - 0.5, width, 1);
-      ASSETS.tileSprites[c] = canvas;
-    }
   }
 
   drawTrack() {
