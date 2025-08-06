@@ -130,8 +130,6 @@ io.on('connection', (socket) => {
     }
   });
 
-  // Server mediated cross-player interaction "game events".
-  // See linecheck.js near line 240.
   socket.on('game-event', (event) => {
     const room = rooms[socket.roomId];
     if (!room) return;
@@ -142,10 +140,14 @@ io.on('connection', (socket) => {
         .map(p => p.id);
 
       if (targets.length > 0) {
-        io.to(socket.roomId).emit('game-command', {
+        const targetTick = event.tick + 90; // Add buffer time. 3/4 second
+        const message = {
           type: 'POISON_TILE',
           targets: targets,
-        });
+          tick: targetTick,
+        };
+        console.log('Emitting game-command:', message);
+        io.to(socket.roomId).emit('game-command', message);
       }
     }
   });
