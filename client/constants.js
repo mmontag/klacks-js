@@ -1,6 +1,6 @@
 export const N_INITIAL_LIVES = 5;
 export const N_LANES = 5;
-export const N_COLORS = 10; // 0-10, 11 colors including wild
+export const N_COLORS = 11; // 0-10, 11 colors including wild
 export const N_COLORS_DEFAULT = 7;
 export const WILD_COLOR = N_COLORS_DEFAULT; // Last color is wild
 export const ATTR_MARKED = 0x10;

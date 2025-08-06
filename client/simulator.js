@@ -42,15 +42,20 @@ export class BoardState {
   generateTile() {
     const r = this.pseudoRand();
     let nextLane = (r >> 2) % N_LANES;
+    let nextColor;
     const nextDepth = r & 0x03;
 
     if (nextLane === this.trackTileLane[TRACK_DEPTH - 1]) nextLane = N_LANES - 1;
 
-    const nextColor = this.history[nextDepth];
-    for (let i = nextDepth; i < this.nColors - 1; ++i) {
-      this.history[i] = this.history[i + 1];
+    if (this.queuedTiles.length > 0) {
+      nextColor = this.queuedTiles.pop();
+    } else {
+      nextColor = this.history[nextDepth];
+      for (let i = nextDepth; i < this.nColors - 1; ++i) {
+        this.history[i] = this.history[i + 1];
+      }
+      this.history[this.nColors - 1] = nextColor;
     }
-    this.history[this.nColors - 1] = nextColor;
 
     this.trackTileColor[TRACK_DEPTH - 1] = nextColor + 1;
     this.trackTileLane[TRACK_DEPTH - 1] = nextLane;
@@ -105,6 +110,8 @@ export class BoardState {
     this.soundsToPlay = new Set();
     this.lineClearFreezeTime = 0;
     this.initGenerateTile();
+    this.queuedTiles = [];
+    this.events = [];
   }
 }
 
@@ -222,6 +229,10 @@ export function advanceBoard(board, input, timestep) {
   for (const command of input.commands) {
     if (command.type === 'FORFEIT') {
       board.lives = 0;
+    } else if (command.type === 'POISON_TILE') {
+      // Inject a black tile into the queuedTiles
+      board.queuedTiles.push(9); // 10 is index of black tile
+      board.soundsToPlay.add('POISON_TILE');
     }
   }
   input.commands = []; // Clear commands after processing

@@ -271,6 +271,18 @@ class Game {
       this.state.multiplayerSummary = data;
       this.pushScreen(MULTIPLAYER_SUMMARY_SCREEN);
     });
+
+    socket.on('game-command', (command) => {
+      console.log('Received game-command:', command);
+      if (command.type === 'POISON_TILE') {
+        for (const targetId of command.targets) {
+          const player = this.state.players.find(p => p.id === targetId);
+          if (player) {
+            player.input.commands.push({ type: 'POISON_TILE' });
+          }
+        }
+      }
+    });
   }
 
   start() {
@@ -305,6 +317,21 @@ class Game {
     });
 
     requestAnimationFrame(this.gameLoop);
+  }
+
+  emitLocalBoardEvents(player) {
+    if (!player.board) return;
+    if (!player.isLocal) return;
+    if (!this.state.isMultiplayer) return;
+
+    // Emit "game events". For example, a klax of 4 tiles triggers a
+    // "game-command" that causes other players to receive a poison tile.
+    // TODO: add tick to the game-event.
+    for (const event of player.board.events) {
+      console.log('Sending game-event:', event);
+      this.broker.send('game-event', event);
+    }
+    player.board.events = [];
   }
 
   fixedUpdate(timestep) {
@@ -346,6 +373,7 @@ class Game {
     }
 
     if (this.state.isMultiplayer) {
+      this.emitLocalBoardEvents(localPlayer);
       if (localPlayer.board.isEnded() && !localPlayer.board.sentEndGame) {
         localPlayer.board.sentEndGame = true;
         this.broker.send('end-game', this.getLocalGameSummary());

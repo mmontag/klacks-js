@@ -238,6 +238,17 @@ export function lineCheck(state) {
   const diag = state.lastlc.diagonals;
   const nDiag = diag[0] + diag[1] + diag[2];
 
+  // Update our loosely defined "game events". These will be sent to the server in multiplayer games.
+  for (let i = 0; i < horz.length; i++) {
+    if (horz[i] > 0) state.events.push({ type: 'klax', direction: 'horz', size: i + 3, count: horz[i] });
+  }
+  for (let i = 0; i < vert.length; i++) {
+    if (vert[i] > 0) state.events.push({ type: 'klax', direction: 'vert', size: i + 3, count: vert[i] });
+  }
+  for (let i = 0; i < diag.length; i++) {
+    if (diag[i] > 0) state.events.push({ type: 'klax', direction: 'diag', size: i + 3, count: diag[i] });
+  }
+
   const nClears = nHorz + nVert + nDiag;
   const nFoursFives = horz[1] + horz[2] + vert[1] + vert[2] + diag[1] + diag[2];
 
