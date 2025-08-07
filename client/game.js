@@ -358,8 +358,8 @@ class Game {
     for (const player of this.state.players) {
       // This is disabled because we now check inside advanceBoard().
       // if (!player.board || player.board.suspended) continue;
-      
-      this.applyCommandQueue(player.commandQueue, player.input, player.board.tick);
+      if (this.state.isMultiplayer)
+        this.applyCommandQueue(player.commandQueue, player.input, player.board.tick);
       if (player.isLocal) {
         advanceBoard(player.board, this.input, timestep);
       } else {
