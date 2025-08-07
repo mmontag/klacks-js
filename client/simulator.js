@@ -95,6 +95,7 @@ export class BoardState {
     this.trackTileLane = new Array(TRACK_DEPTH).fill(0);
     this.trackTileColor = new Array(TRACK_DEPTH).fill(0);
     this.binTileColor = Array(BIN_HEIGHT).fill(0).map(() => new Array(N_LANES).fill(0));
+    this.fallingTiles = Array.from({ length: N_LANES }, () => []);
     this.needLineCheck = false;
     this.lastlc = { horizontals: [0, 0, 0], verticals: [0, 0, 0], diagonals: [0, 0, 0] };
     this.goalCount = 0;
@@ -167,9 +168,19 @@ function tossTileToTrack(state) {
 }
 
 function tryCatching(state) {
-  if (state.trackTileLane[0] !== state.paddleX) return false;
+  if (state.trackTileLane[0] !== state.paddleX) {
+    state.fallingTiles[state.trackTileLane[0]].unshift({
+      color: state.trackTileColor[0],
+      age: 0,
+    });
+    console.log('falling tiles', state.fallingTiles);
+    return false;
+  }
+  // If we made it here, we know the tile is aligned with the paddle,
+  // so we just check the paddle stack height.
   if (state.paddleTileColors[PADDLE_STACK_HEIGHT - 1] !== 0) return false;
 
+  // TODO: this "bucket brigade" array shifting makes no sense in JavaScript
   for (let y = PADDLE_STACK_HEIGHT - 2; y >= 0; --y) {
     state.paddleTileColors[y + 1] = state.paddleTileColors[y];
   }

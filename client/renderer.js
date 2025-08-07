@@ -182,6 +182,7 @@ export class Renderer {
         this.drawTilesOnTrack(player.board, wildColor);
         this.drawTilesInBin(player.board, wildColor);
         this.drawHUD(player.board, player.name, player.isLocal, isMultiplayer);
+        this.drawFallingTiles(player.board, wildColor);
         this.drawPaddleAndTiles(player.board, wildColor, isTossing);
         if (isMultiplayer && player.board.isEnded()) {
           this.drawTombstone(gameState);
@@ -500,6 +501,33 @@ export class Renderer {
       if (sprite) ctx.drawImage(sprite, dstX, dstY, BIN_TILE_SPRITE_SIZE, BIN_TILE_SPRITE_SIZE);
       tileY -= TILE_STACK_OFFSET;
     }
+  }
+
+  drawFallingTiles(board, wildColor) {
+    const ctx = this.ctx;
+    const MAX_FALLING_TILE_AGE = 100;
+    const { fallingTiles } = board;
+    const FALLING_PLANE_WIDTH = TRACK_FRONT_WIDTH + 14;
+    const tileWidth = FALLING_PLANE_WIDTH / N_LANES;
+    const tileDrawScale = tileWidth / TILE_WIDTH_IN_SPRITE;
+    const tileDrawSize = tileDrawScale * BOARD_TILE_SPRITE_WIDTH;
+    ctx.save();
+    fallingTiles.forEach((laneTiles, i) => {
+      let dstX =  this.xcenter - FALLING_PLANE_WIDTH / 2 + i * tileWidth + tileWidth / 2;
+          dstX -= BOARD_TILE_ORIGIN_IN_SPRITE.x * tileDrawScale;
+      for (let tile of laneTiles) {
+        const dstY = TRACK_FRONT_Y + tile.age - 22;
+        const frame = tile.age < 8 ? Math.floor(tile.age / 2) : 4;
+        const color = tile.color === WILD_COLOR ? wildColor : tile.color;
+        const sprite = ASSETS.tileAnimSprites[color][i][frame];
+        ctx.globalAlpha = 1 - tile.age / MAX_FALLING_TILE_AGE;
+        if (sprite) ctx.drawImage(sprite, dstX, dstY, tileDrawSize, tileDrawSize);
+        tile.age += 1;
+        // We can do this because the oldest falling tile is guaranteed to be in last position.
+        if (tile.age > MAX_FALLING_TILE_AGE) laneTiles.pop();
+      }
+    });
+    ctx.restore();
   }
 
   drawTilesInBin(state, wildColor) {
